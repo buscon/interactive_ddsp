@@ -1,0 +1,94 @@
+# V9 Arm E — Shape Loss Configuration
+# Arm E adds shape loss (w_shape: 3.0) on top of Arm B baseline
+#
+# LAUNCH (exact command; the trainer does NOT read the train: block below):
+#   python3 train_sensor_ddsp_v5.py --config config_sensor_v9_armE_shape.yaml --name <run> --root /home/marcello/sentire/Recordings/Dataset_v6_20261122_aligned/runs/v9_armE_shape --steps 2000 --batch 8
+# train_sensor_ddsp_v5.py takes steps/batch/eval_every from the CLI only (defaults: steps 800, batch 1).
+# Its LR is warm-up (100 steps) then constant lr_start=1e-3; the train: block (lr_stop, decay_over, scales,
+# overlap, eval_curves, save_every) is documentation only and is NOT read by the trainer.
+# Based on config_sensor_v9.yaml (V9 baseline)
+# Dataset: Dataset_v6_20261122_aligned; val curves 004/011/017, test curves 007/014/020
+
+# Arm B baseline: config_sensor_v9.yaml
+# Arm E adds: w_shape: 3.0 to loss_weights
+# NOTE: the shape mask/quantiles are computed per 10 s training crop, while eval
+# (diag_v9_dynamics.py) computes them per full file; the absolute -60 dB floor makes
+# the mask not crop-level invariant. Compare crop vs full-file shape diagnostics offline.
+
+data:
+  root: /home/marcello/sentire/Recordings/Dataset_v6_20261122_aligned/bakeoff_data_aligned_v6
+  chunk_s: 10.0
+  train_sounds: null  # null = all
+  val_sounds: null
+  train_curves: null  # null = all in train split
+  val_curves: null
+  # Touch onsets from sensor crossing 0.98 (OSC touch trigger), v6 notes
+  notes_json: /home/marcello/sentire/Recordings/Dataset_v6_20261122_aligned/bakeoff_notes_v6.json
+  # v6 audio is already on the sensor clock: no audio shift / trim
+  align_audio: false
+
+model:
+  n_sounds: 5
+  hidden_size: 512
+  n_harmonic: 100
+  n_bands: 65
+  sampling_rate: 48000
+  block_size: 480
+  sound_emb_dim: 16
+  max_f0_octaves: 2.0
+  # f0 roots from Sentire SC sources (sound_id order: canopy, forestPad, swarm, percussion, moss)
+  f0_base_hz_override: [110.0, 210.0, 100.0, 200.0, 110.0]
+
+  # v5/v6: LFO base tables (per sound) - from SC sources
+  # canopy: rate=1+clip(0.3t,1,30), depth_add=0.5t clip 0..20 (additive FM)
+  # swarm: rate=0.1+0.03t, depth_mul=(0.3+0.8t)% multiplicative
+  # forestPad/moss/percussion: no LFO
+  lfo_rate_base: [1.0, 0.0, 0.1, 0.0, 0.0]
+  lfo_depth_mul_base: [0.0, 0.0, 0.3, 0.0, 0.0]
+  lfo_depth_add_base: [20.0, 0.0, 0.0, 0.0, 0.0]
+
+  # V9: per-sound attack lag (s, sound_id order canopy, forestPad, swarm, modularPercussions, moss)
+  # = touch-layer onset lag 2/5/44/40/4 ms + 21.3 ms limiter delay of the master target.
+  # modularPercussions: master onset frame starts 40 ms after frame i-1 (lag 0.040 s).
+  # Measured in docs/V9_LAG_MEASUREMENT.md.
+  attack_lag_s: [0.023, 0.026, 0.065, 0.040, 0.025]
+
+  # V9: onset weighting (onset-weighted spectral + RMS loss, causal)
+  onset_weighting:
+    enabled: true
+    factor: 5.0          # k=5.0
+    pre_ms: 25           # flat pre-roll before onset
+    window_ms: 400       # causal gamma window after onset
+    peak_ms: 90          # gamma peak after onset
+    touch_rate_hz: 100   # Touch feature rate
+
+# Loss weights
+# Arm B baseline: w_multiscale: 1.0, w_attack: 0.0, w_mod_spec: 0.0
+# Arm E adds: w_shape: 3.0
+loss_weights:
+  w_multiscale: 1.0
+  w_attack: 0.0          # Keep OFF (ablation proved harmful)
+  w_mod_spec: 0.0        # Keep OFF
+  w_shape: 3.0           # Arm E: shape loss weight
+  w_rms: 1.0             # Arm B: RMS loss weight (unchanged from baseline)
+
+# train: block is DOCUMENTATION ONLY (not read by train_sensor_ddsp_v5.py). Values copied from
+# config_sensor.yaml / config_sensor_v6.yaml, i.e. the from-scratch schedule intent. The effective run
+# is set by CLI (--steps 2000 --batch 8) and the trainer's warm-up + constant lr_start 1e-3.
+# The 1000-step fine-tune schedule of v8c_a is NOT used; there is no finetune block / init_checkpoint.
+train:
+  batch: 8
+  lr_start: 1.0e-3
+  lr_stop: 1.0e-4
+  decay_over: 1000  # steps
+  scales: [4096, 2048, 1024, 512, 256, 128]
+  overlap: 0.75
+  steps: 2000
+  seed: 0
+  eval_every: 250
+  eval_curves: ["004", "011", "017"]  # v6 held-out val curves (quoted: YAML would parse 004/011 as octal)
+  save_every: 250
+
+output:
+  run_name: v9_armE_shape_s{seed}
+  root: /home/marcello/sentire/Recordings/Dataset_v6_20261122_aligned/runs/v9_armE_shape

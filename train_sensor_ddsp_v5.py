@@ -115,6 +115,85 @@ def compute_env_db(x, hop=96, win=240):
     return 20.0 * np.log10(r + 1e-9)
 
 
+def _frame_energy(x, frame=480):
+    """(B, L) audio -> (B, F) mean-square energies over non-overlapping frames (ragged tail dropped)."""
+    B, L = x.shape
+    F = L // frame
+    xf = x[:, : F * frame].reshape(B, F, frame)
+    return xf.pow(2).mean(dim=-1)
+
+
+def _target_active_mask(target_frame_db):
+    """(B, F) frame dB -> (B, F) bool mask. threshold = max(-60 dB, P95 - 40 dB), same rule as diag_v9_dynamics.py."""
+    p95 = torch.quantile(target_frame_db, 0.95, dim=1, keepdim=True, interpolation="linear")
+    threshold = torch.clamp(p95 - 40.0, min=-60.0)
+    return target_frame_db >= threshold
+
+
+# Diagnostics from the most recent compute_shape_loss call (for TB/print logging).
+_SHAPE_DIAG = {"n_valid": 0, "batch": 0}
+
+
+def _read_w_shape(config):
+    """Read w_shape from config loss_weights (default 0.0). Null-safe; rejects negatives."""
+    raw = (config.get("loss_weights") or {}).get("w_shape") or 0.0
+    w = float(raw)
+    if w < 0.0:
+        raise ValueError(f"loss_weights.w_shape must be >= 0, got {w}")
+    return w
+
+
+def compute_shape_loss(pred, target, frame=480, min_active=20, quantiles=(0.90, 0.95, 0.99)):
+    """
+    Arm E level-invariant crest/shape loss. On target-active frames, center each signal's
+    natural-log RMS by its own median (median kept in the autograd graph so a constant
+    log-gain's derivative cancels exactly), then match centered P90/P95/P99.
+    Returns (loss, n_valid_crops); loss is None if no crop has >= min_active active frames.
+
+    Note: mask/quantiles are computed per training crop, while eval (diag_v9_dynamics.py)
+    computes them per full file; the absolute -60 dB floor is not crop-level invariant.
+    """
+    _SHAPE_DIAG["batch"] = pred.shape[0]
+    _SHAPE_DIAG["n_valid"] = 0
+    e_pred = _frame_energy(pred, frame)
+    e_target = _frame_energy(target, frame)
+    if e_target.shape[1] == 0:
+        return None, 0
+    target_db = 10.0 * torch.log10(e_target.clamp(min=1e-12))
+    mask = _target_active_mask(target_db)  # (B, F), from target only
+    valid = mask.sum(dim=1) >= min_active
+    if not bool(valid.any()):
+        return None, 0
+    _SHAPE_DIAG["n_valid"] = int(valid.sum().item())
+    l_pred = 0.5 * torch.log(e_pred.clamp(min=1e-12))    # natural-log RMS, (B, F)
+    l_target = 0.5 * torch.log(e_target.clamp(min=1e-12))
+    crop_losses = []
+    for b in range(pred.shape[0]):
+        if not bool(valid[b]):
+            continue
+        m = mask[b]
+        r_pred = l_pred[b][m] - torch.quantile(l_pred[b][m], 0.50, interpolation="linear")
+        r_target = l_target[b][m] - torch.quantile(l_target[b][m], 0.50, interpolation="linear")
+        errs = [torch.quantile(r_pred, q, interpolation="linear")
+                - torch.quantile(r_target, q, interpolation="linear") for q in quantiles]
+        crop_losses.append(torch.stack([e.abs() for e in errs]).mean())
+    return torch.stack(crop_losses).mean(), int(valid.sum().item())
+
+
+def add_shape_loss(loss, pred, target, w_shape):
+    """
+    Arm E wiring. Returns (loss, shape_val).
+    w_shape == 0 -> the original loss object is returned unchanged (bit-identical Arm B path).
+    No valid crop -> shape term omitted (shape_val None), never 0 * NaN.
+    """
+    if w_shape is None or float(w_shape) <= 0.0:
+        return loss, None
+    shape, _n_valid = compute_shape_loss(pred, target)
+    if shape is None:
+        return loss, None
+    return loss + float(w_shape) * shape, float(shape.item())
+
+
 def onsets_from_touch(tt):
     """Find onset indices (control frames) from touch time/raw array where tt crosses > 0."""
     tt = np.asarray(tt)
@@ -368,7 +447,12 @@ def main():
     # Load config
     with open(args.config) as f:
         config = yaml.safe_load(f)
-    
+
+    # Arm E shape loss weight (default 0.0 = bit-identical Arm B path).
+    # Read explicitly before constructing SensorDDSP; it is not a model argument.
+    w_shape = _read_w_shape(config)
+    print(f"w_shape: {w_shape}")
+
     # Fine-tuning: check if checkpoint is specified (CLI overrides config)
     finetune_config = config.get("finetune", {})
     if args.init_checkpoint is None:
@@ -414,6 +498,7 @@ def main():
         git_hash = "unknown"
     run_config["git_hash"] = git_hash
     run_config["cli_args"] = vars(args)
+    run_config["w_shape"] = w_shape
     
     with open(os.path.join(run_dir, "config.yaml"), "w") as f:
         yaml.safe_dump(run_config, f)
@@ -430,7 +515,7 @@ def main():
         sound_names_ordered = ["01_canopy", "02_forestPad", "03_harmonicSwarm", "04_modularPercussions", "05_moss_and_mist"]
     else:
         sound_names_ordered = ["01_canopy", "02_forestPad", "03_harmonicSwarm", "05_moss_and_mist"]  # Default 4 sounds
-    csv_header = "step,train_loss,report_loss,val_loss,silence_loss," + ",".join([f"val_{s}" for s in sound_names_ordered]) + "," + ",".join([f"sil_{s}" for s in sound_names_ordered]) + ",val_med_abs_dpk_db,val_med_abs_dtpk_ms,val_med_p_bump_db\n"
+    csv_header = "step,train_loss,report_loss,val_loss,silence_loss," + ",".join([f"val_{s}" for s in sound_names_ordered]) + "," + ",".join([f"sil_{s}" for s in sound_names_ordered]) + ",val_med_abs_dpk_db,val_med_abs_dtpk_ms,val_med_p_bump_db" + (",shape_loss" if w_shape > 0 else "") + "\n"
     log_file = open(os.path.join(run_dir, "train_log.csv"), "w")
     log_file.write(csv_header)
     
@@ -460,7 +545,7 @@ def main():
             model.w_mod_spec = config["model"]["w_mod_spec"]
         if "w_attack" in config.get("model", {}):
             model.w_attack = config["model"]["w_attack"]
-        print(f"Loss weights: w_mod_spec={model.w_mod_spec}, w_attack={model.w_attack}")
+        print(f"Loss weights: w_mod_spec={model.w_mod_spec}, w_attack={model.w_attack}, w_shape={w_shape}")
 
         # Load checkpoint for fine-tuning if specified
         if args.init_checkpoint:
@@ -637,6 +722,7 @@ def main():
         # Training loop
         step = 0
         best_val_loss = float("inf")
+        shape_val = None  # Arm E: per-step value from add_shape_loss
         collapse_detected = False
         rms_history = []  # Track last 10 RMS ratios for moving average check
         
@@ -690,7 +776,10 @@ def main():
                 
                 # Compute curriculum loss
                 loss = model.loss_curriculum(pred, audio, scales, overlap, step, touch=touch, sound_id=sound_id)
-                
+
+                # Arm E: level-invariant crest/shape term (no-op object when w_shape == 0)
+                loss, shape_val = add_shape_loss(loss, pred, audio, w_shape)
+
                 # Compute report loss (comparable loss_fn)
                 report_loss = model.loss_fn(pred, audio, scales, overlap)
                 
@@ -790,7 +879,9 @@ def main():
                         f"{np.mean(silence_by_sound.get(s, [])):.6f}" if silence_by_sound.get(s, []) else ""
                         for s in sound_names_ordered
                     ])
-                    log_file.write(f"{step},{loss.item():.6f},{report_loss.item():.6f},{val_loss_str},{silence_loss_str},{val_by_sound_str},{sil_by_sound_str}\n")
+                    shape_csv = f"{shape_val:.6f}" if (w_shape > 0 and shape_val is not None) else ""
+                    # pad the three per-step attack columns so fields align with the header
+                    log_file.write(f"{step},{loss.item():.6f},{report_loss.item():.6f},{val_loss_str},{silence_loss_str},{val_by_sound_str},{sil_by_sound_str},,," + (f",{shape_csv}" if w_shape > 0 else "") + "\n")
                     log_file.flush()
                     
                     # If we're also at a print step, print the val loss
@@ -800,10 +891,16 @@ def main():
                             if val_losses_by_sound.get(s, []):
                                 print(f"    {s}: val_loss={np.mean(val_losses_by_sound[s]):.6f}, silence_loss={np.mean(silence_by_sound.get(s, [])):.6f}")
                     
-                    if val_loss is not None:
-                        print(f"step {step:5d}  train_loss {loss.item():.6f}  report_loss {report_loss.item():.6f}  val_loss {val_loss:.6f}  silence_loss {silence_loss:.6f}  lr {lr_at(step):.2e}  steps/sec {steps_sec:.2f}")
+                    if shape_val is not None:
+                        shape_str = f"  shape_loss {shape_val:.6f} (valid {_SHAPE_DIAG['n_valid']}/{_SHAPE_DIAG['batch']})"
+                    elif w_shape > 0:
+                        shape_str = f"  shape_loss - (valid {_SHAPE_DIAG['n_valid']}/{_SHAPE_DIAG['batch']})"
                     else:
-                        print(f"step {step:5d}  train_loss {loss.item():.6f}  report_loss {report_loss.item():.6f}  lr {lr_at(step):.2e}  steps/sec {steps_sec:.2f}")
+                        shape_str = ""
+                    if val_loss is not None:
+                        print(f"step {step:5d}  train_loss {loss.item():.6f}  report_loss {report_loss.item():.6f}  val_loss {val_loss:.6f}  silence_loss {silence_loss:.6f}{shape_str}  lr {lr_at(step):.2e}  steps/sec {steps_sec:.2f}")
+                    else:
+                        print(f"step {step:5d}  train_loss {loss.item():.6f}  report_loss {report_loss.item():.6f}{shape_str}  lr {lr_at(step):.2e}  steps/sec {steps_sec:.2f}")
                     
                     last_print_step = step
                     # Clear step_times for next window (keep only what we need for overlap)
@@ -812,6 +909,11 @@ def main():
                 # TensorBoard logging
                 writer.add_scalar("loss/train", loss.item(), step)
                 writer.add_scalar("loss/report", report_loss.item(), step)
+                if shape_val is not None:
+                    writer.add_scalar("loss/shape", shape_val, step)
+                if w_shape > 0:
+                    writer.add_scalar("shape/n_valid", _SHAPE_DIAG["n_valid"], step)
+                    writer.add_scalar("shape/frac_valid", _SHAPE_DIAG["n_valid"] / max(_SHAPE_DIAG["batch"], 1), step)
                 writer.add_scalar("lr", lr_at(step), step)
                 
                 # Reverb params
@@ -903,8 +1005,9 @@ def main():
             f"{np.mean(silence_by_sound.get(s, [])):.6f}" if silence_by_sound.get(s, []) else ""
             for s in sound_names_ordered
         ])
-        log_file.write(f"{step},{loss.item():.6f},{report_loss.item():.6f},{val_loss_str},{silence_loss_str},{val_by_sound_str},{sil_by_sound_str}\n")
-        
+        shape_csv = f"{shape_val:.6f}" if (w_shape > 0 and shape_val is not None) else ""
+        log_file.write(f"{step},{loss.item():.6f},{report_loss.item():.6f},{val_loss_str},{silence_loss_str},{val_by_sound_str},{sil_by_sound_str},,," + (f",{shape_csv}" if w_shape > 0 else "") + "\n")
+
         print(f"\nTraining complete!")
         print(f"  Final train loss: {loss.item():.6f}")
         print(f"  Final report loss: {report_loss.item():.6f}")
