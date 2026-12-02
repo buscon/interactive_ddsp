@@ -28,7 +28,7 @@ data:
   align_audio: false
 
 model:
-  n_sounds: 5
+  n_sounds: 4
   hidden_size: 512
   n_harmonic: 100
   n_bands: 65
@@ -36,22 +36,21 @@ model:
   block_size: 480
   sound_emb_dim: 16
   max_f0_octaves: 2.0
-  # f0 roots from Sentire SC sources (sound_id order: canopy, forestPad, swarm, percussion, moss)
-  f0_base_hz_override: [110.0, 210.0, 100.0, 200.0, 110.0]
+  # f0 roots from Sentire SC sources (sound_id order: canopy, forestPad, swarm, moss)
+  f0_base_hz_override: [110.0, 210.0, 100.0, 110.0]
 
   # v5/v6: LFO base tables (per sound) - from SC sources
   # canopy: rate=1+clip(0.3t,1,30), depth_add=0.5t clip 0..20 (additive FM)
   # swarm: rate=0.1+0.03t, depth_mul=(0.3+0.8t)% multiplicative
-  # forestPad/moss/percussion: no LFO
-  lfo_rate_base: [1.0, 0.0, 0.1, 0.0, 0.0]
-  lfo_depth_mul_base: [0.0, 0.0, 0.3, 0.0, 0.0]
-  lfo_depth_add_base: [20.0, 0.0, 0.0, 0.0, 0.0]
+  # forestPad/moss: no LFO
+  lfo_rate_base: [1.0, 0.0, 0.1, 0.0]
+  lfo_depth_mul_base: [0.0, 0.0, 0.3, 0.0]
+  lfo_depth_add_base: [20.0, 0.0, 0.0, 0.0]
 
-  # V9: per-sound attack lag (s, sound_id order canopy, forestPad, swarm, modularPercussions, moss)
-  # = touch-layer onset lag 2/5/44/40/4 ms + 21.3 ms limiter delay of the master target.
-  # modularPercussions: master onset frame starts 40 ms after frame i-1 (lag 0.040 s).
+  # V9: per-sound attack lag (s, sound_id order canopy, forestPad, swarm, moss)
+  # = touch-layer onset lag 2/5/44/4 ms + 21.3 ms limiter delay of the master target.
   # Measured in docs/V9_LAG_MEASUREMENT.md.
-  attack_lag_s: [0.023, 0.026, 0.065, 0.040, 0.025]
+  attack_lag_s: [0.023, 0.026, 0.065, 0.025]
 
   # V9: onset weighting (onset-weighted spectral + RMS loss, causal)
   onset_weighting:
