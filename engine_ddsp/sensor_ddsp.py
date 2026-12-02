@@ -52,7 +52,10 @@ class SensorDDSP(nn.Module):
                  tilt_init=True, onset_weighting=None, attack_lag_s=None,
                  w_lin=100.0, w_rms=1.0, onset_rms_factor=None,
                  touch_amp_head=False,
-                 swarm_modulation_delay_s=2.0, swarm_modulation_ramp_s=2.0):
+                 swarm_mode='legacy',
+                 swarm_depth_buildup=5.0,
+                 swarm_depth_power=2.0,
+                 swarm_depth_min=0.003):
         """
         Args:
             f0_base_hz: list of base f0 per sound ID (len = n_sounds)
@@ -80,10 +83,21 @@ class SensorDDSP(nn.Module):
             w_rms: RMS envelope loss weight (default 1.0)
             onset_rms_factor: optional factor override for RMS envelope onset weighting
             touch_amp_head: if True, enables additive post-scale_function touch transient bypass
-            swarm_modulation_delay_s: seconds after touch onset before the swarm (sound_id 2)
-                LFO modulation starts (default 2.0); other sounds are unaffected
-            swarm_modulation_ramp_s: seconds over which swarm LFO depth ramps 0 -> full
-                after the delay (default 2.0)
+            swarm_mode: 'legacy' (False) keeps the quad build-up ramp path; 'source' (True)
+                selects the recorded SC equations for 03_harmonicSwarm. Mutually exclusive
+                with swarm_depth_buildup > 0.
+            swarm_depth_buildup: if > 0 (and swarm_mode legacy), scale the multiplicative LFO
+                depth of sound ID 2 (03_harmonicSwarm) by a ramp over the first
+                swarm_depth_buildup seconds of raw contact time (resets at release).
+                0.0 disables the ramp (bit-identical to the historical path).
+            swarm_depth_power: exponent p of the build-up ramp. With p == 1.0 and
+                swarm_depth_min == 0.0 the legacy linear path is used (depth scaled by
+                clamp(t_contact / buildup, 0, 1)). Any other (p, min) computes the swarm
+                depth directly from the base: sw_depth = d_min + (d_max - d_min) * u**p,
+                u = clamp(t_contact / buildup, 0, 1), d_max = lfo_depth_mul_base[2],
+                locking the depth to [d_min, d_max]. Must be > 0.
+            swarm_depth_min: floor d_min of the quad ramp (default 0.003 = Arm G quad5).
+                Must be >= 0.
         """
         super().__init__()
         
@@ -179,10 +193,37 @@ class SensorDDSP(nn.Module):
         if attack_lag_s is not None:
             self.set_attack_lag(attack_lag_s)
 
-        # Task 3: swarm LFO modulation onset delay (sound_id 2). After touch onset the LFO
-        # depth stays 0 for swarm_delay_s seconds, then ramps 0 -> full over swarm_ramp_s.
-        self.register_buffer('swarm_delay_s', torch.tensor(float(swarm_modulation_delay_s)))
-        self.register_buffer('swarm_ramp_s', torch.tensor(float(swarm_modulation_ramp_s)))
+        # V9 quad5 envelope (ported from Arm G, orch/v9-swarm-env-v4): swarm_mode selects the
+        # behaviour for sound ID 2; swarm_depth_buildup/power/min define the build-up ramp of
+        # its multiplicative LFO depth over raw contact time.
+        if isinstance(swarm_mode, str):
+            _sm_low = swarm_mode.strip().lower()
+            if _sm_low in ("legacy", "false", "off", "0", ""):
+                _swarm_bool = False
+            elif _sm_low in ("source", "true", "on", "1"):
+                _swarm_bool = True
+            else:
+                raise ValueError(f"Unknown swarm_mode string: {swarm_mode!r}")
+        else:
+            _swarm_bool = bool(swarm_mode)
+        self.register_buffer('swarm_mode', torch.tensor([_swarm_bool], dtype=torch.bool))
+        _buildup = float(swarm_depth_buildup)
+        if _buildup < 0.0:
+            raise ValueError(f"swarm_depth_buildup must be >= 0, got {swarm_depth_buildup!r}")
+        if _swarm_bool and _buildup > 0.0:
+            raise ValueError(
+                "swarm_mode='source' and swarm_depth_buildup > 0 are mutually exclusive; "
+                "pick one swarm behaviour"
+            )
+        self.register_buffer('swarm_depth_buildup', torch.tensor([_buildup], dtype=torch.float32))
+        _dpower = float(swarm_depth_power)
+        _dmin = float(swarm_depth_min)
+        if _dpower <= 0.0:
+            raise ValueError(f"swarm_depth_power must be > 0, got {swarm_depth_power!r}")
+        if _dmin < 0.0:
+            raise ValueError(f"swarm_depth_min must be >= 0, got {swarm_depth_min!r}")
+        self.register_buffer('swarm_depth_power', torch.tensor([_dpower], dtype=torch.float32))
+        self.register_buffer('swarm_depth_min', torch.tensor([_dmin], dtype=torch.float32))
 
         # Optional additive post-scale_function touch transient bypass
         if self.touch_amp_head_enabled:
@@ -244,11 +285,25 @@ class SensorDDSP(nn.Module):
         for name, p in self.named_parameters():
             if (name.startswith('fast_head.') or name.startswith('touch_amp_proj.')) and (prefix + name) not in state_dict:
                 state_dict[prefix + name] = p.detach().clone()
+        # Task 3 buffers (swarm_delay_s/swarm_ramp_s) are superseded by the quad5 envelope;
+        # drop them so checkpoints from orch/swarm-envelope-timing still load strictly.
+        for _legacy in ('swarm_delay_s', 'swarm_ramp_s'):
+            state_dict.pop(prefix + _legacy, None)
+        # V9 quad5 envelope: checkpoints that predate the quad buffers migrate to the legacy
+        # defaults (buildup 0.0 = ramp disabled, power 1.0 / min 0.0 = Arm F linear path),
+        # NOT the constructor values, so historical behaviour is kept. Must run BEFORE the
+        # generic swarm_* fill below, which would insert the constructor values.
+        if prefix + 'swarm_depth_buildup' not in state_dict:
+            state_dict[prefix + 'swarm_depth_buildup'] = torch.tensor([0.0], dtype=torch.float32)
+        if prefix + 'swarm_depth_power' not in state_dict:
+            state_dict[prefix + 'swarm_depth_power'] = torch.tensor([1.0], dtype=torch.float32)
+        if prefix + 'swarm_depth_min' not in state_dict:
+            state_dict[prefix + 'swarm_depth_min'] = torch.tensor([0.0], dtype=torch.float32)
         for name, b in self.named_buffers():
             if name == 'attack_lag_s' and (prefix + name) not in state_dict:
                 state_dict[prefix + name] = b.detach().clone()  # V8c: new buffer, default per-sound lag
-            if name in ('swarm_delay_s', 'swarm_ramp_s') and (prefix + name) not in state_dict:
-                state_dict[prefix + name] = b.detach().clone()  # Task 3: swarm modulation onset delay buffers
+            if name.startswith('swarm_') and (prefix + name) not in state_dict:
+                state_dict[prefix + name] = b.detach().clone()  # V9: remaining swarm_* buffers (e.g. swarm_mode) from constructor
         super()._load_from_state_dict(state_dict, prefix, local_metadata, strict,
                                       missing_keys, unexpected_keys, error_msgs)
 
@@ -356,17 +411,27 @@ class SensorDDSP(nn.Module):
         phase = torch.cumsum(rate_t.squeeze(-1) / 100.0, dim=1)            # (B,T) cycles, time-varying rate
         sin_phase = torch.sin(2 * torch.pi * phase).unsqueeze(-1)           # (B,T,1)
 
-        # Task 3: swarm modulation onset delay. For swarm (sound_id 2) the LFO depth stays 0
-        # for swarm_delay_s after touch onset, then ramps 0 -> 1 over swarm_ramp_s.
-        # Non-swarm sounds get swarm_env == 1.0 exactly (bit-identical to in_touch gating).
-        swarm_mask = (sound_id == 2).float().view(-1, 1, 1)                # (B,1,1) 1 for swarm
-        t_since_touch = t_sec_raw * in_t                                   # (B,T,1) s since touch onset
-        swarm_env = ((t_since_touch - self.swarm_delay_s) / self.swarm_ramp_s.clamp(min=1e-6)).clamp(0.0, 1.0)
-        swarm_env = swarm_env * swarm_mask + (1.0 - swarm_mask)            # (B,T,1) 1.0 for non-swarm
+        # V9 quad5 envelope (Arm G port): sound ID 2's multiplicative LFO depth ramps over
+        # swarm_depth_buildup seconds of RAW contact time (resets at release).
+        depth_mul = depth_mul.view(-1, 1, 1)                               # (B,1,1)
+        if float(self.swarm_depth_buildup.item()) > 0.0:
+            is_swarm = (sound_id == 2).view(B, 1, 1)
+            t_contact = t_sec_raw * in_t  # raw contact time (B,T,1)
+            if float(self.swarm_depth_power.item()) == 1.0 and float(self.swarm_depth_min.item()) == 0.0:
+                # Legacy linear path (backward compat): scale the full (base + emb) depth
+                envelope = (t_contact / self.swarm_depth_buildup).clamp(0.0, 1.0)
+                depth_mul = torch.where(is_swarm, depth_mul * envelope, depth_mul.expand_as(envelope))
+            else:
+                # Quad path: depth computed DIRECTLY from the base (emb residual excluded),
+                # locked to [d_min, d_max]: sw_depth = d_min + (d_max - d_min) * u**p
+                d_max = depth_mul_base.view(B, 1, 1)  # base depth of ID 2 (0.3 for swarm)
+                u = (t_contact / self.swarm_depth_buildup).clamp(0.0, 1.0)
+                sw_depth = self.swarm_depth_min + (d_max - self.swarm_depth_min) * (u ** self.swarm_depth_power)
+                depth_mul = torch.where(is_swarm, sw_depth, depth_mul.expand_as(sw_depth))
 
         # Hybrid LFO: multiplicative depth + additive FM, gated by in_touch (no wobble before touch)
-        f0 = f0 * (1.0 + in_touch * depth_mul.unsqueeze(-1).unsqueeze(-1) * swarm_env * sin_phase)
-        f0 = f0 + in_touch * depth_add_t * swarm_env * sin_phase
+        f0 = f0 * (1.0 + in_touch * depth_mul * sin_phase)
+        f0 = f0 + in_touch * depth_add_t * sin_phase
         
         # Clamp f0 to valid range to prevent NaN from log2 or overflow
         f0 = torch.clamp(f0, 20.0, 2000.0)
