@@ -52,6 +52,13 @@ model:
   # Measured in docs/V9_LAG_MEASUREMENT.md.
   attack_lag_s: [0.023, 0.026, 0.065, 0.025]
 
+  # Task 3: swarm (03_harmonicSwarm, sound_id 2) LFO modulation onset — delayed gradual buildup.
+  # After touch onset, LFO modulation depth stays 0 for swarm_modulation_delay_s seconds,
+  # then ramps 0 -> full over swarm_modulation_ramp_s seconds. Other sounds (canopy,
+  # forestPad, moss) are unaffected (their envelope is 1.0 immediately).
+  swarm_modulation_delay_s: 2.0
+  swarm_modulation_ramp_s: 2.0
+
   # V9: onset weighting (onset-weighted spectral + RMS loss, causal)
   onset_weighting:
     enabled: true

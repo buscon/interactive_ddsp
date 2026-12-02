@@ -51,7 +51,8 @@ class SensorDDSP(nn.Module):
                  block_size=480, sound_emb_dim=16, max_f0_octaves=1.0,
                  tilt_init=True, onset_weighting=None, attack_lag_s=None,
                  w_lin=100.0, w_rms=1.0, onset_rms_factor=None,
-                 touch_amp_head=False):
+                 touch_amp_head=False,
+                 swarm_modulation_delay_s=2.0, swarm_modulation_ramp_s=2.0):
         """
         Args:
             f0_base_hz: list of base f0 per sound ID (len = n_sounds)
@@ -79,6 +80,10 @@ class SensorDDSP(nn.Module):
             w_rms: RMS envelope loss weight (default 1.0)
             onset_rms_factor: optional factor override for RMS envelope onset weighting
             touch_amp_head: if True, enables additive post-scale_function touch transient bypass
+            swarm_modulation_delay_s: seconds after touch onset before the swarm (sound_id 2)
+                LFO modulation starts (default 2.0); other sounds are unaffected
+            swarm_modulation_ramp_s: seconds over which swarm LFO depth ramps 0 -> full
+                after the delay (default 2.0)
         """
         super().__init__()
         
@@ -174,6 +179,11 @@ class SensorDDSP(nn.Module):
         if attack_lag_s is not None:
             self.set_attack_lag(attack_lag_s)
 
+        # Task 3: swarm LFO modulation onset delay (sound_id 2). After touch onset the LFO
+        # depth stays 0 for swarm_delay_s seconds, then ramps 0 -> full over swarm_ramp_s.
+        self.register_buffer('swarm_delay_s', torch.tensor(float(swarm_modulation_delay_s)))
+        self.register_buffer('swarm_ramp_s', torch.tensor(float(swarm_modulation_ramp_s)))
+
         # Optional additive post-scale_function touch transient bypass
         if self.touch_amp_head_enabled:
             self.touch_amp_proj = nn.Linear(3 + sound_emb_dim, 1 + n_harmonic + n_bands)
@@ -237,6 +247,8 @@ class SensorDDSP(nn.Module):
         for name, b in self.named_buffers():
             if name == 'attack_lag_s' and (prefix + name) not in state_dict:
                 state_dict[prefix + name] = b.detach().clone()  # V8c: new buffer, default per-sound lag
+            if name in ('swarm_delay_s', 'swarm_ramp_s') and (prefix + name) not in state_dict:
+                state_dict[prefix + name] = b.detach().clone()  # Task 3: swarm modulation onset delay buffers
         super()._load_from_state_dict(state_dict, prefix, local_metadata, strict,
                                       missing_keys, unexpected_keys, error_msgs)
 
@@ -344,9 +356,17 @@ class SensorDDSP(nn.Module):
         phase = torch.cumsum(rate_t.squeeze(-1) / 100.0, dim=1)            # (B,T) cycles, time-varying rate
         sin_phase = torch.sin(2 * torch.pi * phase).unsqueeze(-1)           # (B,T,1)
 
+        # Task 3: swarm modulation onset delay. For swarm (sound_id 2) the LFO depth stays 0
+        # for swarm_delay_s after touch onset, then ramps 0 -> 1 over swarm_ramp_s.
+        # Non-swarm sounds get swarm_env == 1.0 exactly (bit-identical to in_touch gating).
+        swarm_mask = (sound_id == 2).float().view(-1, 1, 1)                # (B,1,1) 1 for swarm
+        t_since_touch = t_sec_raw * in_t                                   # (B,T,1) s since touch onset
+        swarm_env = ((t_since_touch - self.swarm_delay_s) / self.swarm_ramp_s.clamp(min=1e-6)).clamp(0.0, 1.0)
+        swarm_env = swarm_env * swarm_mask + (1.0 - swarm_mask)            # (B,T,1) 1.0 for non-swarm
+
         # Hybrid LFO: multiplicative depth + additive FM, gated by in_touch (no wobble before touch)
-        f0 = f0 * (1.0 + in_touch * depth_mul.unsqueeze(-1).unsqueeze(-1) * sin_phase)
-        f0 = f0 + in_touch * depth_add_t * sin_phase
+        f0 = f0 * (1.0 + in_touch * depth_mul.unsqueeze(-1).unsqueeze(-1) * swarm_env * sin_phase)
+        f0 = f0 + in_touch * depth_add_t * swarm_env * sin_phase
         
         # Clamp f0 to valid range to prevent NaN from log2 or overflow
         f0 = torch.clamp(f0, 20.0, 2000.0)
