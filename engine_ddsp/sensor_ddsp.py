@@ -53,9 +53,9 @@ class SensorDDSP(nn.Module):
                  w_lin=100.0, w_rms=1.0, onset_rms_factor=None,
                  touch_amp_head=False,
                  swarm_mode='legacy',
-                 swarm_depth_buildup=5.0,
-                 swarm_depth_power=2.0,
-                 swarm_depth_min=0.003):
+                 swarm_depth_buildup=0.0,
+                 swarm_depth_power=1.0,
+                 swarm_depth_min=0.0):
         """
         Args:
             f0_base_hz: list of base f0 per sound ID (len = n_sounds)

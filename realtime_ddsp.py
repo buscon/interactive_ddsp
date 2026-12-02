@@ -380,6 +380,21 @@ class StreamingSensorDDSP:
         depth_mul = m.lfo_depth_mul_base[sound_t] + m.lfo_depth_mul_emb(sound_t).squeeze(-1)
         depth_add_emb = m.lfo_depth_add_emb(sound_t).squeeze(-1)
 
+        # V9 quad5 envelope (Arm G port): sound ID 2's multiplicative LFO depth ramps over
+        # swarm_depth_buildup seconds of RAW contact time (resets at release).
+        _buildup = float(m.swarm_depth_buildup.item()) if hasattr(m, "swarm_depth_buildup") else 0.0
+        _dpower = float(m.swarm_depth_power.item()) if hasattr(m, "swarm_depth_power") else 1.0
+        _dmin = float(m.swarm_depth_min.item()) if hasattr(m, "swarm_depth_min") else 0.0
+        if _buildup > 0.0 and int(sound_t.item()) == 2:
+            t_contact = t_sec_raw * in_t
+            u = (t_contact / _buildup).clamp(0.0, 1.0)
+            if _dpower == 1.0 and _dmin == 0.0:
+                depth_mul = depth_mul * u.view(-1)  # Arm F linear (backward compat)
+            else:
+                d_max = m.lfo_depth_mul_base[sound_t]  # base depth of ID 2, no emb
+                sw_depth = _dmin + (float(d_max) - _dmin) * (float(u) ** _dpower)
+                depth_mul = depth_mul.new_tensor(sw_depth)
+
         t_sc = (t_sec_raw - lag).clamp(min=0) * in_t
         depth_add_t = (
             (0.5 * t_sc).clamp(max=20.0) + 0.1 * depth_add_emb.view(-1, 1, 1)
