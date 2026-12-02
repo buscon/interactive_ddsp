@@ -530,6 +530,7 @@ def main():
         random.seed(args.seed + restart_num)
         
         # Create model
+        sig = inspect.signature(SensorDDSP.__init__).parameters
         model_config = config["model"].copy()
         model_config.pop("f0_base_hz_override", None)
         # Remove LFO base parameters (they're registered as buffers in the model)
@@ -538,6 +539,30 @@ def main():
         model_config.pop("lfo_depth_add_base", None)
         model_config["f0_base_hz"] = f0_base
         model_config["tilt_init"] = True  # Always use tilted init
+
+        # V9 quad5: wire the swarm envelope params from config["model"] into the constructor
+        # call (mirrors orch/v9-swarm-env-v4). swarm_mode strings are normalized to bool.
+        for kw in ("swarm_mode", "swarm_depth_buildup", "swarm_depth_power", "swarm_depth_min"):
+            if kw in config.get("model", {}):
+                val = config["model"][kw]
+                if kw == "swarm_mode" and isinstance(val, str):
+                    _sm_low = val.strip().lower()
+                    if _sm_low in ("legacy", "false", "off", "0", ""):
+                        val = False
+                    elif _sm_low in ("source", "true", "on", "1"):
+                        val = True
+                    else:
+                        raise ValueError(f"Unknown swarm_mode in config: {val!r}")
+                if kw in sig:
+                    model_config[kw] = val
+
+        # Filter unknown kwargs against SensorDDSP.__init__ signature
+        has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.values())
+        if not has_var_kw:
+            for k in list(model_config.keys()):
+                if k not in sig:
+                    model_config.pop(k, None)
+
         model = SensorDDSP(**model_config).to(device)
         
         # Set loss weights from config (v6 ablation support)

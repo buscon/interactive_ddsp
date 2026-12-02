@@ -175,6 +175,10 @@ def load_sensor_ddsp(run_dir: str, ckpt_name: str, device: torch.device):
     lfo_rate_cfg = model_cfg.pop("lfo_rate_base", None)
     lfo_mul_cfg = model_cfg.pop("lfo_depth_mul_base", None)
     lfo_add_cfg = model_cfg.pop("lfo_depth_add_base", None)
+    # Task 3 keys were replaced by the quad5 envelope (swarm_mode/swarm_depth_*); drop them
+    # so run configs saved on orch/swarm-envelope-timing don't TypeError the new signature.
+    model_cfg.pop("swarm_modulation_delay_s", None)
+    model_cfg.pop("swarm_modulation_ramp_s", None)
 
     if f0_override is not None and len(f0_override) == n_sounds:
         f0_base_hz = [float(v) for v in f0_override]

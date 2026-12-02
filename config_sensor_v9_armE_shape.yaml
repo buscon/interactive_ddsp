@@ -52,12 +52,17 @@ model:
   # Measured in docs/V9_LAG_MEASUREMENT.md.
   attack_lag_s: [0.023, 0.026, 0.065, 0.025]
 
-  # Task 3: swarm (03_harmonicSwarm, sound_id 2) LFO modulation onset — delayed gradual buildup.
-  # After touch onset, LFO modulation depth stays 0 for swarm_modulation_delay_s seconds,
-  # then ramps 0 -> full over swarm_modulation_ramp_s seconds. Other sounds (canopy,
-  # forestPad, moss) are unaffected (their envelope is 1.0 immediately).
-  swarm_modulation_delay_s: 2.0
-  swarm_modulation_ramp_s: 2.0
+  # V9 quad5 envelope (ported from Arm G, orch/v9-swarm-env-v4): swarm (03_harmonicSwarm,
+  # sound_id 2) multiplicative LFO depth ramps quadratically over swarm_depth_buildup
+  # seconds of RAW contact time (resets at release):
+  #   sw_depth = swarm_depth_min + (0.300 - swarm_depth_min) * u^swarm_depth_power,
+  #   u = clamp(t_contact / swarm_depth_buildup, 0, 1)  ->  depth locked to [0.003, 0.300]
+  # Other sounds (canopy, forestPad, moss) are unaffected. swarm_mode: legacy = quad ramp
+  # path (source = recorded SC equations, not ported here).
+  swarm_mode: legacy
+  swarm_depth_buildup: 5.0
+  swarm_depth_power: 2.0
+  swarm_depth_min: 0.003
 
   # V9: onset weighting (onset-weighted spectral + RMS loss, causal)
   onset_weighting:
