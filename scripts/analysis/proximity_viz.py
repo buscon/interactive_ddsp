@@ -37,13 +37,22 @@ def compute_envelope(audio, hop=480):
 
 def load_sensor(sensor_path):
     """Load sensor data from .npz file."""
-    data = np.load(sensor_path)
-    # Try common keys
-    for key in ['sensor', 'proximity', 'touch', 'data']:
-        if key in data:
-            return data[key]
-    # Return first array found
-    return list(data.values())[0]
+    with np.load(sensor_path) as data:
+        # Try common keys
+        for key in ['sensor', 'proximity', 'touch', 'data']:
+            if key in data:
+                sensor = data[key]
+                # Flatten 2D arrays
+                if sensor.ndim > 1:
+                    sensor = sensor.flatten()
+                return sensor
+        # Return first array found, flattened if 2D
+        for val in data.values():
+            if hasattr(val, 'ndim') and val.ndim > 0:
+                if val.ndim > 1:
+                    val = val.flatten()
+                return val
+        return list(data.values())[0]
 
 
 def main():
@@ -59,6 +68,11 @@ def main():
     audio, sr = sf.read(args.audio)
     if args.sr:
         sr = args.sr
+    
+    # Downmix stereo to mono
+    if audio.ndim > 1:
+        audio = audio.mean(axis=1)
+    
     print(f"  {len(audio)/sr:.2f}s @ {sr}Hz, {audio.dtype}")
     
     # Load or compute sensor/proximity
@@ -76,6 +90,9 @@ def main():
         sensor = np.interp(np.linspace(0, 1, len(audio)), 
                           np.linspace(0, 1, len(sensor)), sensor)
     
+    # Downsample for display (prevent matplotlib freeze)
+    ds = max(1, len(audio) // 5000)
+    
     # Setup plot
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(14, 5), sharex=True)
     
@@ -83,17 +100,16 @@ def main():
     t = np.arange(len(audio)) / sr
     
     # Top: audio waveform (downsampled for display)
-    ds = max(1, len(audio) // 5000)  # Downsample for display
     ax1.plot(t[::ds], audio[::ds], alpha=0.7, linewidth=0.5, label='Audio')
     ax1.set_ylabel('Amplitude')
     ax1.set_title(f'Proximity Visualization: {args.audio}')
     ax1.grid(True, alpha=0.3)
     ax1.legend()
     
-    # Bottom: proximity signal
-    ax2.plot(t, sensor, linewidth=1, label='Proximity', color='green')
+    # Bottom: proximity signal (downsampled for display)
+    ax2.plot(t[::ds], sensor[::ds], linewidth=1, label='Proximity', color='green')
     ax2.axhline(y=0.98, color='red', linestyle='--', linewidth=2, label='Touch threshold (0.98)')
-    ax2.fill_between(t, sensor, 0.98, where=(sensor >= 0.98), 
+    ax2.fill_between(t[::ds], sensor[::ds], 0.98, where=(sensor[::ds] >= 0.98), 
                      alpha=0.3, color='green', label='In touch')
     ax2.set_xlabel('Time (s)')
     ax2.set_ylabel('Proximity')
