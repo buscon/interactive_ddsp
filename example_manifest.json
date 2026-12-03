@@ -1,0 +1,133 @@
+{
+  "_comment": "Example alignment_manifest.json for paired-take v1 format",
+  "_note": "This manifest describes a single paired-take with 3 control channels",
+
+  "schema_version": "paired_take_aligned_v1",
+  "profile": "mono_48k_100hz_v1",
+
+  "take_id": "sound_0_curve_001",
+  "split": "train",
+
+  "channels": [
+    {
+      "name": "touch_time",
+      "osc_address": "/touch/time",
+      "osc_arg_index": 0,
+      "unit": "seconds",
+      "semantics": "state",
+      "description": "Duration of touch contact (0 when not touching)"
+    },
+    {
+      "name": "proximity",
+      "osc_address": "/sensor/proximity",
+      "osc_arg_index": 0,
+      "unit": "normalized",
+      "semantics": "state",
+      "description": "Proximity sensor reading (0 = far, 1 = close)"
+    },
+    {
+      "name": "note_pitch",
+      "osc_address": "/note/pitch",
+      "osc_arg_index": 0,
+      "unit": "midi",
+      "semantics": "state",
+      "description": "Target pitch for note-based sonification"
+    }
+  ],
+
+  "clock": {
+    "mapping": "affine",
+    "anchors": [
+      {
+        "role": "fit",
+        "control_time_us": 20000,
+        "audio_sample": 960,
+        "description": "First fit anchor: 20ms control time = sample 960"
+      },
+      {
+        "role": "fit",
+        "control_time_us": 50000,
+        "audio_sample": 2400,
+        "description": "Second fit anchor: 50ms = sample 2400"
+      },
+      {
+        "role": "fit",
+        "control_time_us": 80000,
+        "audio_sample": 3840,
+        "description": "Third fit anchor: 80ms = sample 3840"
+      },
+      {
+        "role": "held_out",
+        "control_time_us": 35000,
+        "audio_sample": 1680,
+        "description": "Held-out verification: 35ms = sample 1680 (residual < 2 samples)"
+      }
+    ],
+    "slope_samples_per_us": 0.048,
+    "intercept_samples": 0.0,
+    "residual_tolerance_samples": 2.0,
+    "verification_residual_samples": 0.0
+  },
+
+  "audio": {
+    "path": "audio.wav",
+    "sample_rate_hz": 48000,
+    "channels": 1,
+    "duration_samples": 48000,
+    "duration_seconds": 1.0
+  },
+
+  "controls": {
+    "path": "aligned_controls.npz",
+    "n_frames": 100,
+    "n_channels": 3,
+    "frame_rate_hz": 100,
+    "frame_convention": "left_edge",
+    "partial_frame_policy": "drop_trailing_partial"
+  },
+
+  "audio_sample_bounds": {
+    "start": 0,
+    "end": 48000
+  },
+
+  "validity": {
+    "per_channel": {
+      "touch_time": {
+        "initialized_at_audio_sample": 0,
+        "last_update_sample": 47520,
+        "gap_policy": "zero_order_hold",
+        "same_time_overwrites": 0
+      },
+      "proximity": {
+        "initialized_at_audio_sample": 0,
+        "last_update_sample": 47900,
+        "gap_policy": "zero_order_hold",
+        "same_time_overwrites": 0
+      },
+      "note_pitch": {
+        "initialized_at_audio_sample": 0,
+        "last_update_sample": 47800,
+        "gap_policy": "zero_order_hold",
+        "same_time_overwrites": 0
+      }
+    }
+  },
+
+  "provenance": {
+    "sha256": {
+      "manifest": "abc123...<sha256 of this manifest file>",
+      "audio": "def456...<sha256 of audio.wav>",
+      "controls_csv": "ghi789...<sha256 of source control CSV>"
+    },
+    "created_at": "2026-12-03T10:00:00Z",
+    "tool_version": "paired_take_v1.0"
+  },
+
+  "metadata": {
+    "recording_date": "2026-11-20",
+    "instrument": "Custom sensor array",
+    "performer": "Anonymous",
+    "notes": "Example paired-take for generic multi-control DDSP training"
+  }
+}

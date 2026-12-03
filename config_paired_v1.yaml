@@ -1,0 +1,156 @@
+# =============================================================================
+# Generic Multi-Control DDSP Training Configuration (v1)
+# =============================================================================
+#
+# This config trains a DDSP model on paired-take aligned data with N arbitrary
+# control channels from a manifest (not hardcoded f0/rpm/torque like EngineDDSP).
+#
+# Usage:
+#   python3 train_paired_ddsp.py \
+#     --config config_paired_v1.yaml \
+#     --name my_run \
+#     --root runs/paired_ddsp \
+#     --steps 2000 \
+#     --batch 8 \
+#     --lr 1e-3
+#
+# CLI overrides (take precedence over config values):
+#   --steps N       Override training steps
+#   --batch N       Override batch size
+#   --lr FLOAT      Override learning rate
+#   --eval_every N  Override evaluation frequency
+#   --seed N        Override random seed
+#   --resume PATH   Resume from checkpoint
+#
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Data Configuration
+# -----------------------------------------------------------------------------
+data:
+  # Root directory containing paired-take subdirectories.
+  # Each subdirectory should contain:
+  #   - aligned_controls.npz (controls, valid_mask, frame_times_s, audio_sample_bounds)
+  #   - alignment_manifest.json (profile, channels, clock, audio_sample_bounds)
+  #   - audio.wav (mono 48kHz PCM)
+  root: /path/to/paired-takes
+
+  # Chunk duration in seconds. Controls are at 100 Hz, so:
+  #   chunk_frames = chunk_s * 100
+  #   chunk_samples = chunk_frames * 480 (48kHz audio)
+  # Default 10.0s = 1000 frames = 480,000 samples
+  chunk_s: 10.0
+
+  # Filter training data by sound names. null = all sounds.
+  # Example: train_sounds: ["sound_0", "sound_1"]
+  train_sounds: null
+
+  # Filter validation data by sound names. null = all sounds.
+  val_sounds: null
+
+  # Filter training data by curve IDs. null = all curves in split.
+  # Example: train_curves: ["001", "002", "003"]
+  train_curves: null
+
+  # Filter validation data by curve IDs. null = all curves in split.
+  val_curves: null
+
+# -----------------------------------------------------------------------------
+# Model Configuration
+# -----------------------------------------------------------------------------
+model:
+  # Number of distinct sounds (size of sound embedding).
+  # Will be auto-increased if dataset has more sounds than specified.
+  n_sounds: 5
+
+  # Hidden size for MLPs and GRU.
+  hidden_size: 512
+
+  # Number of harmonic partials (excluding DC).
+  n_harmonic: 100
+
+  # Number of noise bands for filtered noise synthesis.
+  n_bands: 65
+
+  # Audio sample rate (Hz). Must match dataset audio.
+  sampling_rate: 48000
+
+  # Block size (samples) for frame-based synthesis.
+  # 480 samples @ 48kHz = 10ms = 100 Hz frame rate (matches control rate)
+  block_size: 480
+
+  # Dimensionality of sound embedding vectors.
+  sound_emb_dim: 16
+
+  # Number of control channels. Leave as null to infer from dataset index.json.
+  # If specified, must match the number of channels in the dataset.
+  # n_controls: null
+
+# -----------------------------------------------------------------------------
+# Loss Configuration
+# -----------------------------------------------------------------------------
+loss:
+  # FFT sizes for multi-scale spectral loss.
+  # Larger scales capture low-frequency structure, smaller scales capture detail.
+  # Recommended: powers of 2 from ~128 to ~4096
+  scales:
+    - 4096
+    - 2048
+    - 1024
+    - 512
+    - 256
+    - 128
+
+  # STFT overlap (0-1). Hop size = (1 - overlap) * n_fft.
+  # 0.75 = 75% overlap = hop of n_fft/4
+  overlap: 0.75
+
+# -----------------------------------------------------------------------------
+# Training Configuration
+# -----------------------------------------------------------------------------
+train:
+  # Batch size (number of chunks per gradient update).
+  batch: 8
+
+  # Initial learning rate (after warmup).
+  lr_start: 0.001
+
+  # Total training steps.
+  steps: 2000
+
+  # Random seed for reproducibility (torch, numpy, random).
+  seed: 0
+
+  # Evaluate validation loss every N steps.
+  eval_every: 250
+
+  # Curves to use for held-out validation (quoted to preserve leading zeros).
+  # These should NOT overlap with training curves.
+  eval_curves:
+    - "004"
+    - "011"
+    - "017"
+
+  # Save checkpoint every N steps.
+  save_every: 250
+
+  # Final learning rate (for cosine decay schedule).
+  lr_end: 0.0001
+
+  # Steps over which to decay learning rate (after 100-step warmup).
+  lr_decay_steps: 2000
+
+  # Maximum gradient norm for clipping (prevents exploding gradients).
+  max_grad_norm: 5.0
+
+# -----------------------------------------------------------------------------
+# Output
+# -----------------------------------------------------------------------------
+# The trainer creates the following in <root>/<name>/:
+#   - config.yaml          (copy of config with metadata)
+#   - events.out.tfevents  (TensorBoard logs)
+#   - train_log.csv        (step-by-step metrics)
+#   - log.json             (final summary)
+#   - checkpoint_XXXXXX.pt (periodic checkpoints)
+#   - best.pt              (best validation loss checkpoint)
+#   - final.pt             (final model state)
