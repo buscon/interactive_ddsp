@@ -1,8 +1,8 @@
 # scripts/
 
-One-off diagnostic and render scripts from the V9 debugging sessions (2026-11-22/23),
-plus the V8 attack-alignment diagnostic. These are not part of the training pipeline.
-Some scripts use hard-coded local data paths.
+Analysis, diagnostic, visualization, and render scripts, including tools from the
+V8 and V9 experiments. These are not part of the training pipeline. Some scripts
+use hard-coded local data paths.
 
 - `analysis/`: pitch/f0 checks (`analyze_pitch*`, `debug_f0*`, `verify_note_f0*`,
   `check_*note*`), dynamics analysis, onset audits, the f0-freeze test, V9 arm
