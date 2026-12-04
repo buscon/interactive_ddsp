@@ -69,9 +69,9 @@ measure = { |sensor = 0.5, soundId = 0, dur = 1.5|
     (rms: if(rmsVals.isEmpty) { 0 } { rmsVals.mean }, bad: bad, n: rmsVals.size)
 };
 
-// Listening helper: ~forestPlay.(sensor, soundId, gainDb). Returns the Synth.
+// Listening SynthDef \forestNN, added after NN.load (the def needs the loaded model).
 // Output is ~ -60 dBFS raw (training audio was not gain-normalised): default +36 dB.
-~forestPlay = { |sensor = 0.3, soundId = 0, gainDb = 36|
+~forestAddDef = {
     SynthDef(\forestNN, { |out = 0, sensor = 0.3, soundId = 0, gainDb = 36, t_reset = 0, amp = 1|
         var sig, resetTrig;
         resetTrig = Trig1.kr(t_reset + Impulse.kr(0), ControlDur.ir);
@@ -84,7 +84,11 @@ measure = { |sensor = 0.5, soundId = 0, dur = 1.5|
         sig = Limiter.ar(sig, 0.85, 0.01);
         Out.ar(out, sig ! 2);
     }).add;
-    s.sync;
+};
+
+// Listening helper, callable directly from the IDE (no Routine needed):
+// x = ~forestPlay.(sensor, soundId, gainDb);  x.set(\sensor, 0.8);  x.free;
+~forestPlay = { |sensor = 0.3, soundId = 0, gainDb = 36|
     Synth(\forestNN, [\sensor, sensor, \soundId, soundId, \gainDb, gainDb]);
 };
 
@@ -108,6 +112,7 @@ s.waitForBoot {
         NN.load(\forest, modelPath);
         model = NN(\forest);
         model.describe;
+        if (model.method(\forward).notNil) { ~forestAddDef.value; s.sync };
 
         // 3. ABI checks
         fwd = model.method(\forward);
