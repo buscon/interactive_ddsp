@@ -124,3 +124,85 @@ python3 scripts/forest/curate_forest.py \
 2. **Sample rate mismatch (`44.1 kHz` vs `48 kHz`)**: All Sensing the Forest Part 2 WAVs are `44,100 Hz` stereo 16-bit PCM. Downstream `48 kHz` mono DDSP training will require explicit resampling (`44100 -> 48000 Hz`) and mono downmix.
 3. **Low recording level**: Measured excerpt RMS spans `-39.75` to `-58.69 dBFS` (0 clipped samples). Downstream preprocessing should apply consistent gain normalization / high-pass filtering (e.g., 60–100 Hz HPF if sub-200 Hz wind rumble dominates) after user audition.
 4. **Freesound authentication**: Individual Freesound original WAV downloads require login and were intentionally not used; Zenodo Part 2 (`18911328`) HTTP 206 byte-range extraction was used instead without downloading the full 19.74 GB archive.
+
+---
+
+## 7. Task 2: Data Preparation (SensorDDSP Format)
+
+**Script:** `scripts/forest/prepare_forest.py`  
+**Output:** `/tmp/opencode/forest-ddsp-data/prepared/*.npz` (34 segments kept, 2 filtered)  
+**Manifest:** `/tmp/opencode/forest-ddsp-data/forest_manifest_prepared.json`
+
+### Processing Pipeline
+
+| Step | Details |
+|------|---------|
+| **Resampling** | 44.1 kHz → 48 kHz (librosa), stereo → mono (channel mean) |
+| **Segmentation** | 10 s segments at excerpt boundaries from v2 manifest |
+| **Peak filtering (Option A)** | Exclude segments with peak > −10 dBFS OR peak jump > 20 dB from adjacent |
+| **Intensity proxy** | RMS per 10 ms frame → 2 Hz lowpass → normalized [0, 1] |
+| **Output format** | npz: `audio` (int16, 48 kHz mono), `sensor` (float32, 100 Hz), `touch_time`, `metadata` |
+
+### Segment-Level Filtering Results
+
+**Filter rate:** 2 / 36 = 5.6% (both from recording 822812)
+
+| Filtered Segment | Peak (dBFS) | Filter Reason |
+|------------------|-------------|---------------|
+| `train_822812_220.0.npz` | −6.78 | `peak > −10.0 dBFS` AND `peak_jump > 20.0 dB` |
+| `train_822812_230.0.npz` | −34.07 | `peak_jump > 20.0 dB` (adjacent to filtered segment) |
+
+**Interpretation:** The 220–230 s excerpt contains handling noise (mic touch/bump) with peak at −6.78 dBFS. The filtering successfully excluded this and the adjacent segment (230–240 s) which showed a >20 dB drop from the spike.
+
+### Output Statistics
+
+| Split | Total | Kept | Filtered |
+|-------|-------|------|----------|
+| **train** | 24 | 22 | 2 |
+| **val** | 6 | 6 | 0 |
+| **test** | 6 | 6 | 0 |
+| **Total** | 36 | 34 | 2 |
+
+**Sensor intensity proxy stats** (across all 34 kept segments):
+- Peak dBFS: min −42.76, max −6.78, mean −33.50, std 7.66
+- Touch time (s): min 0.37, max 9.70, mean 5.03
+
+### Reproducible Commands
+
+```bash
+# Self-test (mock data, no I/O)
+python3 scripts/forest/prepare_forest.py --self-test
+
+# Dry-run (process 1 segment, print stats, no save)
+python3 scripts/forest/prepare_forest.py --dry-run
+
+# Full processing
+python3 scripts/forest/prepare_forest.py
+
+# Verify output manifest
+python3 -c "
+import json
+with open('/tmp/opencode/forest-ddsp-data/forest_manifest_prepared.json') as f:
+    m = json.load(f)
+print('Kept:', m['processing_stats']['kept_segments'])
+print('Filtered:', m['processing_stats']['filtered_segments'])
+"
+```
+
+### Output File Structure
+
+Each npz file contains:
+- `audio`: int16, 480000 samples (10 s @ 48 kHz mono)
+- `sensor`: float32, 1001 frames (100 Hz control rate)
+- `touch_time`: float32, cumulative time above 0.5 threshold
+- `metadata`: dict with `freesound_id`, `split`, `start_s`, `peak_dbfs`, `filtered`, etc.
+
+**Example load:**
+```python
+import numpy as np
+data = np.load('/tmp/opencode/forest-ddsp-data/prepared/train_822797_0.0.npz')
+print('Audio shape:', data['audio'].shape)  # (480000,)
+print('Sensor shape:', data['sensor'].shape)  # (1001,)
+print('Touch time:', data['touch_time'][()])  # scalar (seconds)
+print('Metadata:', data['metadata'][()])  # dict
+```
