@@ -33,6 +33,51 @@ from engine_ddsp.sensor_ddsp import SensorDDSP
 from engine_ddsp.synth import multiscale_fft, safe_log
 
 
+def sound_id_mapping(manifest: dict) -> dict[str, int]:
+    """Train recordings get sorted IDs; unseen recordings deliberately use ID 0."""
+    train_recordings = sorted({
+        seg['freesound_id'] for seg in manifest.get('segments', [])
+        if seg.get('split') == 'train' and not seg.get('filtered', False)
+    })
+    return {name: idx for idx, name in enumerate(train_recordings)}
+
+
+def compute_recording_gains(manifest_path: str, root: str, normalize: dict) -> dict:
+    """Compute one scalar RMS gain per recording, using only its own segments."""
+    if not normalize.get('enabled', False):
+        return {}
+    with open(manifest_path) as f:
+        manifest = json.load(f)
+    grouped = {}
+    for seg in manifest.get('segments', []):
+        if not seg.get('filtered', False):
+            grouped.setdefault(seg['freesound_id'], []).append(seg)
+    target_rms = 10 ** (float(normalize.get('target_dbfs', -23.0)) / 20)
+    max_gain = 10 ** (float(normalize.get('max_gain_db', 35.5)) / 20)
+    gains = {}
+    for rec, segments in grouped.items():
+        squares, count, peak = 0.0, 0, 0.0
+        for seg in segments:
+            audio = np.load(Path(root) / seg['filename'], allow_pickle=True)['audio'].astype(np.float64) / 32767.0
+            squares += float(np.square(audio).sum())
+            count += audio.size
+            peak = max(peak, float(np.abs(audio).max(initial=0)))
+        rms = np.sqrt(squares / max(count, 1))
+        gain = min(target_rms / max(rms, 1e-12), max_gain)
+        after_peak = peak * gain
+        gains[rec] = {
+            'split': segments[0]['split'],
+            'rms_dbfs_before': float(20 * np.log10(max(rms, 1e-12))),
+            'gain_db': float(20 * np.log10(gain)),
+            'peak_dbfs_after': float(20 * np.log10(max(after_peak, 1e-12))),
+            'clipped': bool(after_peak > 1.0),
+            'gain': float(gain),
+        }
+        if after_peak > 10 ** (-1 / 20):
+            print(f"WARNING: normalized peak for recording {rec} is {gains[rec]['peak_dbfs_after']:.2f} dBFS (> -1 dBFS)")
+    return gains
+
+
 # ============================================================================
 # Forest Dataset
 # ============================================================================
@@ -58,6 +103,8 @@ class ForestDataset(Dataset):
         sensor_rate_hz: int = 100,
         train: bool = True,
         seed: int = 0,
+        gains: Optional[dict] = None,
+        id_mapping: Optional[dict] = None,
     ):
         """
         Args:
@@ -90,9 +137,10 @@ class ForestDataset(Dataset):
         # Build sound name to ID mapping
         # Use unique freesound_ids from segments
         sound_names = sorted(set(seg['freesound_id'] for seg in self.segments))
-        self.sound_name_to_id = {name: idx for idx, name in enumerate(sound_names)}
+        self.sound_name_to_id = id_mapping or {name: idx for idx, name in enumerate(sound_names)}
         self.sound_id_to_name = {idx: name for name, idx in self.sound_name_to_id.items()}
-        self.n_sounds = len(sound_names)
+        self.n_sounds = max(1, len(self.sound_name_to_id))
+        self.gains = gains or {}
         
         print(f"ForestDataset: {len(self.segments)} segments, {self.n_sounds} sounds")
         print(f"  Sound names: {sound_names}")
@@ -116,6 +164,7 @@ class ForestDataset(Dataset):
         
         # Extract audio (convert int16 to float32, normalize to [-1, 1])
         audio = data['audio'].astype(np.float32) / 32767.0
+        audio *= self.gains.get(seg['freesound_id'], {}).get('gain', 1.0)
         
         # Extract sensor (intensity proxy)
         sensor = data['sensor'].astype(np.float32)
@@ -236,6 +285,7 @@ def compute_multiscale_loss(
     overlap: float,
     w_lin: float = 100.0,
     w_rms: float = 1.0,
+    rms_mode: str = 'clip',
 ) -> tuple[torch.Tensor, dict[str, float]]:
     """
     Compute multiscale spectral loss.
@@ -254,6 +304,8 @@ def compute_multiscale_loss(
     """
     losses = {}
     total_loss = 0.0
+    spectral_linear = 0.0
+    spectral_log = 0.0
     
     # Ensure pred and target have the same length (crop to minimum)
     min_len = min(pred.shape[-1], target.shape[-1])
@@ -284,16 +336,28 @@ def compute_multiscale_loss(
         # Combine
         scale_loss = w_lin * sc_loss + mag_loss
         total_loss += scale_loss / len(scales)
+        spectral_linear += w_lin * sc_loss / len(scales)
+        spectral_log += mag_loss / len(scales)
         
         losses[f'sc_{scale}'] = sc_loss.item()
         losses[f'mag_{scale}'] = mag_loss.item()
     
     # RMS envelope loss
-    pred_rms = pred.pow(2).mean(dim=-1, keepdim=True).sqrt()
-    target_rms = target.pow(2).mean(dim=-1, keepdim=True).sqrt()
+    if rms_mode == 'frame_log':
+        pred_frames = pred[..., :pred.shape[-1] // 480 * 480].reshape(pred.shape[0], -1, 480)
+        target_frames = target[..., :target.shape[-1] // 480 * 480].reshape(target.shape[0], -1, 480)
+        pred_rms = torch.log(pred_frames.pow(2).mean(-1).sqrt() + 1e-4)
+        target_rms = torch.log(target_frames.pow(2).mean(-1).sqrt() + 1e-4)
+    elif rms_mode == 'clip':
+        pred_rms = pred.pow(2).mean(dim=-1, keepdim=True).sqrt()
+        target_rms = target.pow(2).mean(dim=-1, keepdim=True).sqrt()
+    else:
+        raise ValueError(f"Unknown rms_mode: {rms_mode}")
     rms_loss = (pred_rms - target_rms).abs().mean()
     total_loss += w_rms * rms_loss
     
+    losses['spectral_linear'] = float(spectral_linear.item() if torch.is_tensor(spectral_linear) else spectral_linear)
+    losses['spectral_log'] = float(spectral_log.item() if torch.is_tensor(spectral_log) else spectral_log)
     losses['rms'] = rms_loss.item()
     losses['total'] = total_loss.item()
     
@@ -357,7 +421,7 @@ def train_forest_ddsp(config: dict, args: argparse.Namespace):
     # CSV log
     csv_path = run_dir / config.get('output', {}).get('log_csv', 'train_log.csv')
     csv_file = open(csv_path, 'w')
-    csv_file.write("step,train_loss,report_loss,val_loss,silence_loss\n")
+    csv_file.write("step,train_loss,report_loss,val_loss,silence_loss,spectral_linear,spectral_log,rms\n")
     
     # Device
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
@@ -383,6 +447,16 @@ def train_forest_ddsp(config: dict, args: argparse.Namespace):
     
     # Build datasets
     data_config = config.get('data', {})
+    gains = compute_recording_gains(
+        data_config['manifest'], data_config['root'], data_config.get('normalize', {})
+    )
+    if gains:
+        # The scalar gain is recorded alongside diagnostics; omit only the internal multiplier.
+        with open(run_dir / 'gains.json', 'w') as f:
+            json.dump({rec: {k: v for k, v in info.items() if k != 'gain'} for rec, info in gains.items()}, f, indent=2)
+    with open(data_config['manifest']) as f:
+        manifest = json.load(f)
+    id_mapping = sound_id_mapping(manifest)
     train_splits = data_config.get('train_splits', ['train'])
     val_splits = data_config.get('val_splits', ['val'])
     
@@ -396,6 +470,7 @@ def train_forest_ddsp(config: dict, args: argparse.Namespace):
         sensor_rate_hz=data_config.get('sensor_rate_hz', 100),
         train=True,
         seed=config.get('train', {}).get('seed', 0),
+        gains=gains, id_mapping=id_mapping,
     )
     
     val_dataset = ValDataset(
@@ -407,6 +482,7 @@ def train_forest_ddsp(config: dict, args: argparse.Namespace):
         sensor_rate_hz=data_config.get('sensor_rate_hz', 100),
         train=False,
         seed=config.get('train', {}).get('seed', 0),
+        gains=gains, id_mapping=id_mapping,
     )
     
     print(f"  Train: {len(train_dataset)} segments")
@@ -420,7 +496,7 @@ def train_forest_ddsp(config: dict, args: argparse.Namespace):
         shuffle=True,
         drop_last=True,
         num_workers=data_config.get('num_workers', 4),
-        prefetch_factor=data_config.get('prefetch_factor', 2),
+        prefetch_factor=data_config.get('prefetch_factor', 2) if data_config.get('num_workers', 4) > 0 else None,
         pin_memory=data_config.get('pin_memory', True),
     )
     
@@ -457,6 +533,7 @@ def train_forest_ddsp(config: dict, args: argparse.Namespace):
     overlap = loss_config.get('overlap', 0.75)
     w_lin = loss_config.get('w_lin', 100.0)
     w_rms = loss_config.get('w_rms', 1.0)
+    rms_mode = loss_config.get('rms_mode', 'clip')
     w_shape = loss_config.get('w_shape', 0.0)
     
     # Training loop
@@ -502,7 +579,7 @@ def train_forest_ddsp(config: dict, args: argparse.Namespace):
             
             # Compute loss
             loss, loss_dict = compute_multiscale_loss(
-                pred, audio, scales, overlap, w_lin, w_rms
+                pred, audio, scales, overlap, w_lin, w_rms, rms_mode
             )
             
             # Silence loss
@@ -560,7 +637,7 @@ def train_forest_ddsp(config: dict, args: argparse.Namespace):
                         ).squeeze(-1)
                         
                         val_loss, _ = compute_multiscale_loss(
-                            val_pred, val_audio, scales, overlap, w_lin, w_rms
+                            val_pred, val_audio, scales, overlap, w_lin, w_rms, rms_mode
                         )
                         val_silence = compute_silence_loss(val_pred, val_audio)
                         
@@ -586,7 +663,11 @@ def train_forest_ddsp(config: dict, args: argparse.Namespace):
                     print(f"  New best val_loss: {val_loss_mean:.6f}")
                 
                 # CSV log
-                csv_file.write(f"{step},{total_loss.item():.6f},{loss.item():.6f},{val_loss_mean:.6f},{silence_loss_mean:.6f}\n")
+                csv_file.write(
+                    f"{step},{total_loss.item():.6f},{loss.item():.6f},{val_loss_mean:.6f},"
+                    f"{silence_loss_mean:.6f},{loss_dict['spectral_linear']:.6f},"
+                    f"{loss_dict['spectral_log']:.6f},{loss_dict['rms']:.6f}\n"
+                )
                 csv_file.flush()
                 
                 model.train()
