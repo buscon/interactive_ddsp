@@ -2,11 +2,13 @@
 """
 Test script for Forest DDSP TorchScript export.
 
-Builds an uninitialized SensorDDSP model using V9 config defaults,
-wraps it in SentireNN (nn.ar-compatible wrapper), and exports to TorchScript.
+Builds a SensorDDSP model using V9 config defaults (with 6 sounds for forest data),
+wraps it in SentireNN (nn.ar-compatible wrapper), optionally loads trained weights,
+and exports to TorchScript.
 
 Usage:
     python3 test_forest_export.py [--self-test] [--dry-run]
+    python3 test_forest_export.py --checkpoint state_best.pth --output forest_trained.ts
 """
 
 import argparse
@@ -17,6 +19,7 @@ from pathlib import Path
 import numpy as np
 import torch
 import torch.nn as nn
+import yaml
 
 # Add project root to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
@@ -25,12 +28,12 @@ from engine_ddsp.sensor_ddsp import SensorDDSP
 
 
 # ============================================================================
-# V9 Config Defaults (from docs/V9_STATUS_AND_NEXT_STEPS.md and training scripts)
+# Forest DDSP Config (6 sounds for forest recordings)
 # ============================================================================
 
-V9_CONFIG = {
+FOREST_CONFIG = {
     # Model architecture
-    'n_sounds': 5,
+    'n_sounds': 6,
     'hidden_size': 512,
     'n_harmonic': 100,
     'n_bands': 65,
@@ -39,16 +42,16 @@ V9_CONFIG = {
     'sound_emb_dim': 16,
     'max_f0_octaves': 2.0,
     
-    # Per-sound f0_base_hz (canopy, forestPad, swarm, modularPercussions, moss)
-    'f0_base_hz': [110.0, 210.0, 100.0, 200.0, 110.0],
+    # Per-sound f0_base_hz (forest recordings)
+    'f0_base_hz': [110.0, 110.0, 110.0, 110.0, 110.0, 110.0],
     
-    # V9 attack_lag_s (per-sound attack lags in seconds) - 5 sounds
-    'attack_lag_s': [0.38, 0.38, 0.42, 0.39, 0.38],
+    # V9 attack_lag_s (per-sound attack lags in seconds) - 6 sounds
+    'attack_lag_s': [0.023, 0.023, 0.023, 0.023, 0.023, 0.023],
     
-    # LFO base parameters (per-sound)
-    'lfo_rate_base': [1.0, 0.0, 0.1, 0.0, 0.0],
-    'lfo_depth_mul_base': [0.0, 0.0, 0.3, 0.0, 0.0],
-    'lfo_depth_add_base': [20.0, 0.0, 0.0, 0.0, 0.0],
+    # LFO base parameters (per-sound, all zeros for foliage)
+    'lfo_rate_base': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    'lfo_depth_mul_base': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    'lfo_depth_add_base': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
     
     # Onset weighting (V9 enabled)
     'onset_weighting': {
@@ -116,7 +119,7 @@ class SentireNN(nn.Module):
                - B: batch size (1 for real-time)
                - C_in: control channels (4 for Forest DDSP)
                - T: number of control frames
-               - Control rate: 100 Hz (in_ratio=64 means 48000/64=750, but we use 100 Hz)
+               - Control rate: 100 Hz
         
         Returns:
             y: Output tensor [B, 1, T * block_size] audio samples
@@ -129,12 +132,10 @@ class SentireNN(nn.Module):
         sensor = x[:, 0:1, :].transpose(1, 2)  # [B, T, 1]
         
         # Channel 1: touch_time -> convert to 3-channel touch representation
-        # For uninitialized model, use simple mapping
         touch_time = x[:, 1:2, :]  # [B, 1, T]
         
         # Reconstruct 3-channel touch from touch_time:
         # ch0: log1p(t), ch1: exp(-t/0.5), ch2: clip(t, 0, 40)
-        # For simplicity in export test, use touch_time as all three
         touch_raw = touch_time.transpose(1, 2)  # [B, T, 1]
         touch_ch0 = torch.log1p(touch_raw.clamp(min=0))  # log1p
         touch_ch1 = torch.exp(-touch_raw.clamp(min=0) / 0.5)  # decay
@@ -144,7 +145,7 @@ class SentireNN(nn.Module):
         # Channel 3: note (MIDI note, default 0)
         note = x[:, 3:4, :].transpose(1, 2)  # [B, T, 1]
         
-        # Sound ID: default to 0 (canopy) for export test
+        # Sound ID: default to 0 for export
         # In real use, this would be selectable
         sound_id = torch.zeros(batch_size, dtype=torch.long, device=x.device)
         
@@ -161,22 +162,25 @@ class SentireNN(nn.Module):
         audio = audio.transpose(1, 2)
         
         return audio
-    
-    # Note: get_metadata removed for TorchScript compatibility
-    # Metadata is stored as buffers for TorchScript access
 
 
-def build_sensor_ddsp(config: dict) -> SensorDDSP:
-    """Build SensorDDSP model from config."""
+def build_sensor_ddsp(config: dict, checkpoint_path: str = None) -> SensorDDSP:
+    """
+    Build SensorDDSP model from config, optionally loading checkpoint weights.
     
+    Args:
+        config: Model configuration dict
+        checkpoint_path: Optional path to checkpoint file (.pth)
+    
+    Returns:
+        SensorDDSP model (with or without trained weights)
+    """
     # Prepare onset_weighting
     onset_weighting = config.get('onset_weighting', None)
     if onset_weighting is None:
         onset_weighting = {'enabled': False}
     
-    # Prepare attack_lag_s - don't pass to constructor to avoid buffer size mismatch
-    # The model registers a 4-element default buffer, but n_sounds=5
-    # We'll resize it after construction
+    # Prepare attack_lag_s
     attack_lag_s = config.get('attack_lag_s', None)
     
     model = SensorDDSP(
@@ -197,11 +201,23 @@ def build_sensor_ddsp(config: dict) -> SensorDDSP:
         swarm_depth_min=config.get('swarm_depth_min', 0.0),
     )
     
-    # Resize attack_lag_s buffer to match n_sounds and set values
+    # Resize attack_lag_s buffer to match n_sounds
     if attack_lag_s is not None:
         n_sounds = config['n_sounds']
-        new_buffer = torch.tensor(attack_lag_s[:n_sounds], dtype=torch.float32)
+        if len(attack_lag_s) < n_sounds:
+            attack_lag_s = attack_lag_s + [attack_lag_s[-1]] * (n_sounds - len(attack_lag_s))
+        elif len(attack_lag_s) > n_sounds:
+            attack_lag_s = attack_lag_s[:n_sounds]
+        new_buffer = torch.tensor(attack_lag_s, dtype=torch.float32)
         model.register_buffer('attack_lag_s', new_buffer)
+    
+    # Load checkpoint if provided
+    if checkpoint_path is not None:
+        print(f"  Loading checkpoint: {checkpoint_path}")
+        checkpoint = torch.load(checkpoint_path, map_location='cpu', weights_only=False)
+        model.load_state_dict(checkpoint['model'])
+        print(f"    Loaded from step {checkpoint.get('step', 'unknown')}")
+        print(f"    val_loss: {checkpoint.get('val_loss', 'N/A')}")
     
     return model
 
@@ -312,7 +328,7 @@ def run_self_test() -> bool:
     
     # Test model creation
     print("  Building SensorDDSP model...")
-    model = build_sensor_ddsp(V9_CONFIG)
+    model = build_sensor_ddsp(FOREST_CONFIG)
     print(f"    Parameters: {sum(p.numel() for p in model.parameters()):,}")
     
     # Test SentireNN wrapper
@@ -360,24 +376,54 @@ def main():
         help='Build model but do not save export'
     )
     parser.add_argument(
+        '--config',
+        type=str,
+        default=None,
+        help='Path to config YAML (optional, uses forest config by default)'
+    )
+    parser.add_argument(
+        '--checkpoint',
+        type=str,
+        default=None,
+        help='Path to checkpoint (.pth) to load trained weights'
+    )
+    parser.add_argument(
         '--output',
         type=str,
-        default='/tmp/opencode/forest-ddsp-export/forest_uninitialized.ts',
-        help='Output path for .ts file'
+        default=None,  # Will be set based on checkpoint
+        help='Output path for .ts file (default: forest_trained.ts if checkpoint, else forest_uninitialized.ts)'
     )
     parser.add_argument(
         '--method',
         type=str,
         choices=['script', 'trace'],
-        default='script',
+        default='trace',
         help='TorchScript export method'
     )
     
     args = parser.parse_args()
     
     print("="*60)
-    print("Forest DDSP TorchScript Export Test")
+    print("Forest DDSP TorchScript Export")
     print("="*60)
+    
+    # Load config
+    if args.config is not None:
+        print(f"\nLoading config: {args.config}")
+        with open(args.config, 'r') as f:
+            config = yaml.safe_load(f)
+    else:
+        print("\nUsing default forest config (6 sounds)")
+        config = FOREST_CONFIG
+    
+    # Determine output path
+    if args.output is None:
+        if args.checkpoint is not None:
+            args.output = '/tmp/opencode/forest-ddsp-export/forest_trained.ts'
+        else:
+            args.output = '/tmp/opencode/forest-ddsp-export/forest_uninitialized.ts'
+    
+    print(f"\nOutput: {args.output}")
     
     # Self-test mode
     if args.self_test:
@@ -385,9 +431,13 @@ def main():
         sys.exit(0 if success else 1)
     
     # Build model
-    print("\n1. Building SensorDDSP model (V9 config)...")
-    model = build_sensor_ddsp(V9_CONFIG)
-    print(f"   Parameters: {sum(p.numel() for p in model.parameters()):,}")
+    print("\n1. Building SensorDDSP model...")
+    if args.checkpoint is not None:
+        print(f"   (with checkpoint: {args.checkpoint})")
+    model = build_sensor_ddsp(config, checkpoint_path=args.checkpoint)
+    
+    n_params = sum(p.numel() for p in model.parameters())
+    print(f"   Parameters: {n_params:,}")
     print(f"   n_sounds: {model.n_sounds}")
     print(f"   n_harmonic: {model.n_harmonic}")
     print(f"   n_bands: {model.n_bands}")
