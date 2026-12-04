@@ -1,0 +1,193 @@
+# Forest DDSP v1 Training Configuration
+# ======================================
+# Trains SensorDDSP on forest recordings with intensity proxy conditioning.
+#
+# Usage:
+#   python3 scripts/forest/train_forest_ddsp.py --config configs/forest_ddsp_v1.yaml --name forest_pilot_v1
+#
+# Data:
+# - 34 segments (22 train / 6 val / 6 test) from 6 recordings
+# - Intensity proxy (RMS envelope) as sensor input
+# - 10s segments at 48kHz
+
+# ============================================================================
+# Data Configuration
+# ============================================================================
+
+data:
+  # Prepared data directory (from Task 2)
+  root: /tmp/opencode/forest-ddsp-data/prepared/
+  
+  # Manifest with segment metadata
+  manifest: /tmp/opencode/forest-ddsp-data/forest_manifest_prepared.json
+  
+  # Segment duration (matches prepared data)
+  chunk_s: 10.0
+  
+  # Train/val/test splits (from manifest)
+  train_splits: ["train"]
+  val_splits: ["val"]
+  test_splits: ["test"]
+  
+  # NPZ file keys
+  sensor_key: "sensor"      # Intensity proxy (100 Hz, normalized 0-1)
+  audio_key: "audio"        # Audio (int16, 48kHz mono)
+  touch_time_key: "touch_time"  # Cumulative touch time (scalar)
+  metadata_key: "metadata"  # Recording info, peak_dbfs, filtered flag
+  
+  # Audio properties
+  sample_rate: 48000
+  audio_dtype: int16
+  
+  # Sensor properties
+  sensor_rate_hz: 100
+  sensor_dtype: float32
+  
+  # Data loading
+  num_workers: 4
+  prefetch_factor: 2
+  pin_memory: true
+
+
+# ============================================================================
+# Model Configuration (V9 SensorDDSP)
+# ============================================================================
+
+model:
+  # One sound per recording ID (6 recordings total)
+  n_sounds: 6
+  
+  # Sound names in order (matches sound_id 0-5)
+  sound_names:
+    - "822797"  # 2025-06-04 20:23
+    - "822812"  # 2025-06-07 20:25
+    - "822960"  # 2025-07-02 13:07
+    - "830641"  # 2025-07-31 20:04
+    - "830645"  # 2025-08-01 13:09
+    - "830737"  # 2025-08-19 20:16
+  
+  # Architecture (V9 defaults)
+  hidden_size: 512
+  n_harmonic: 100
+  n_bands: 65
+  sampling_rate: 48000
+  block_size: 480
+  sound_emb_dim: 16
+  max_f0_octaves: 2.0
+  
+  # f0 base for all foliage recordings (same base frequency)
+  f0_base_hz_override: [110.0, 110.0, 110.0, 110.0, 110.0, 110.0]
+  
+  # Attack lag (same for all, foliage has no distinct attack)
+  attack_lag_s: [0.023, 0.023, 0.023, 0.023, 0.023, 0.023]
+  
+  # LFO base parameters (minimal for foliage ambience)
+  lfo_rate_base: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  lfo_depth_mul_base: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  lfo_depth_add_base: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  
+  # V9 onset weighting (causal, for touch-like events)
+  onset_weighting:
+    enabled: true
+    factor: 5.0
+    pre_ms: 25
+    window_ms: 400
+    peak_ms: 90
+    touch_rate_hz: 100
+  
+  # Swarm envelope (disabled for foliage)
+  swarm_mode: legacy
+  swarm_depth_buildup: 0.0
+  swarm_depth_power: 1.0
+  swarm_depth_min: 0.0
+  
+  # Initialization
+  tilt_init: true
+
+
+# ============================================================================
+# Loss Configuration
+# ============================================================================
+
+loss:
+  # Multiscale FFT scales (V9)
+  scales: [4096, 2048, 1024, 512, 256, 128]
+  overlap: 0.75
+  
+  # Loss weights
+  w_multiscale: 1.0
+  w_attack: 0.0        # OFF (ablation proved harmful)
+  w_mod_spec: 0.0      # OFF
+  w_shape: 0.0         # OFF (Arm E, not needed for foliage)
+  
+  # Spectral loss parameters
+  w_lin: 100.0         # Linear spectral weight
+  w_rms: 1.0           # RMS envelope weight
+
+
+# ============================================================================
+# Training Configuration
+# ============================================================================
+
+train:
+  # Batch size
+  batch: 8
+  
+  # Learning rate schedule
+  lr_start: 1.0e-3
+  lr_stop: 1.0e-4
+  decay_over: 1000  # steps
+  
+  # Training duration
+  steps: 2000
+  seed: 0
+  
+  # Evaluation
+  eval_every: 250
+  eval_curves: null  # null = all val segments
+  
+  # Checkpointing
+  save_every: 250
+  
+  # Gradient clipping
+  max_grad_norm: 5.0
+  
+  # Restart on collapse
+  max_restarts: 3
+  collapse_threshold: 0.1  # RMS ratio threshold
+
+
+# ============================================================================
+# Output Configuration
+# ============================================================================
+
+output:
+  # Base directory for training artifacts
+  root: /tmp/opencode/forest-ddsp-training/
+  
+  # Subdirectories
+  checkpoints_dir: checkpoints
+  logs_dir: logs
+  renders_dir: renders
+  
+  # TensorBoard flush
+  tb_flush_secs: 20
+  
+  # CSV logging
+  log_csv: train_log.csv
+
+
+# ============================================================================
+# Fine-tuning Configuration (optional)
+# ============================================================================
+
+finetune:
+  # Disabled by default
+  enabled: false
+  
+  # Checkpoint to fine-tune from
+  init_checkpoint: null
+  
+  # Fine-tuning schedule
+  finetune_steps: 1000
+  finetune_lr: 3.0e-4  # 0.3x base LR
