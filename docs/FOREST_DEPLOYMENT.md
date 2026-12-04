@@ -366,3 +366,15 @@ For issues or questions:
 1. Check `docs/FOREST_TRAINING_REPORT.md` for training details
 2. Review `sc/test_forest_trained_nn.scd` for test examples
 3. Consult nn.ar documentation: https://github.com/RedPitaya/nn.ar
+4. See `docs/SUPERCOLLIDER_CODING.md` for SC syntax rules and conventions
+
+## OpenCode Skill
+
+A SuperCollider development skill is available for AI coding assistants. To use it:
+
+```bash
+# In your OpenCode session
+/skill supercollider
+```
+
+This ensures generated SuperCollider code follows proper syntax (especially `var` declaration rules) and idioms.
