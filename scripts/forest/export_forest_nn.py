@@ -139,8 +139,13 @@ def parity_check(ts_path: str, ckpt_path: str, config_path: str, npz_path: str,
     d_blk = (y_ref - y_blk).abs().max().item()
     d_fwd = (y_ref[:n] - y_fwd[:n]).abs().max().item()
     rms_ref = y_ref.pow(2).mean().sqrt().item()
+    max_ref = y_ref.abs().max().item()
     print(f"Parity ({os.path.basename(npz_path)}, {n_frames} frames, sound_id {sound_id}, "
-          f"in_ratio {in_ratio}, reference rms {rms_ref:.3e}):")
+          f"in_ratio {in_ratio}, reference rms {rms_ref:.3e}, max|y_ref| {max_ref:.6f}):")
+    if max_ref >= 0.95:
+        raise RuntimeError(
+            f"Reference peak {max_ref:.6f} >= 0.95; tanh/atanh parity comparison is unreliable"
+        )
     print(f"  (a) TS step_block vs training forward : max abs diff {d_blk:.3e}")
     print(f"  (b) TS nn.ar forward() vs training fwd: max abs diff {d_fwd:.3e}")
     return max(d_blk, d_fwd)
@@ -157,6 +162,10 @@ def main():
     ap.add_argument("--parity-tol", type=float, default=1e-4)
     args = ap.parse_args()
 
+    with open(args.config) as f:
+        cfg = yaml.safe_load(f)
+    noise_only = bool(cfg.get("model", {}).get("noise_only", False))
+
     with tempfile.TemporaryDirectory(prefix="forest_nn_run_") as run_dir:
         stage_run_dir(args.ckpt, args.config, run_dir)
         load_and_export(
@@ -168,6 +177,7 @@ def main():
             touch_mode=1,
             noise_history=False,
             hold_controls=True,
+            noise_only=noise_only,
         )
 
     if args.parity_npz:
