@@ -20,8 +20,15 @@ libtorch 2.3.0 and SuperCollider 3.13.x):
     bufferSize to powers of 2 (e.g. 64, 512, 1024). By declaring `in_ratio = 64`
     (power of 2, matching SC default blockSize = 64) and `out_ratio = 1`, `forward()`
     maintains a zero-extra-latency internal FIFO so DDSP steps execute cleanly every
-    480 samples while accepting any power-of-2 nn.ar bufferSize (both sync bufferSize: 0
-    and async bufferSize: 512 / 1024).
+    480 samples. Verified working in scsynth with synchronous `bufferSize: 0`
+    (at SC blockSize = 64) and async `bufferSize >= driverBlockSize` (e.g. `1024`
+    when JACK driver block size is `1024`); async `bufferSize < driverBlockSize`
+    (e.g. `512` with driver block `1024`) can underrun/output silence.
+- Single-instance streaming state:
+    `forward()` supports `B == 1` only and explicitly raises `RuntimeError` for
+    `B != 1` rather than silently broadcasting batch 0. External control inputs
+    (`sensor`, `sound_id`, `note_hz`, `reset`) are sanitized for NaN/Inf before
+    state updates so transient bad control values cannot corrupt GRU/phase state.
 
 Usage:
     python3 scripts/export_sentire_nn.py \
@@ -372,20 +379,49 @@ class SentireNN(nn.Module):
         self.rev_ptr_buf.fill_((ptr + 1) % self.rev_n_parts)
         return out
 
+    def _sanitize_sensor(self, val: float) -> float:
+        if math.isnan(val) or math.isinf(val):
+            return 0.0
+        if val < 0.0:
+            return 0.0
+        if val > 1.0:
+            return 1.0
+        return val
+
+    def _sanitize_sound_id(self, val: float) -> int:
+        if math.isnan(val) or math.isinf(val):
+            return 0
+        max_id = float(self.n_sounds - 1)
+        if val < 0.0:
+            val = 0.0
+        elif val > max_id:
+            val = max_id
+        sid = int(round(val))
+        if sid < 0:
+            sid = 0
+        elif sid >= self.n_sounds:
+            sid = self.n_sounds - 1
+        return sid
+
+    def _sanitize_note_hz(self, val: float) -> float:
+        if math.isnan(val) or math.isinf(val) or val <= 0.0:
+            return 0.0
+        nyquist = float(self.sampling_rate) * 0.5
+        if val > nyquist:
+            return nyquist
+        return val
+
     def _step_480(self, sensor_val: float, sound_id: int, note_hz_val: float) -> torch.Tensor:
         """Synthesize one 480-sample causal SensorDDSP block."""
         device = self.h.device
 
-        # Clamp inputs
-        if sensor_val < 0.0:
-            sensor_val = 0.0
-        elif sensor_val > 1.0:
-            sensor_val = 1.0
-
+        # Sanitize external controls before any state update
+        sensor_val = self._sanitize_sensor(sensor_val)
         if sound_id < 0:
             sound_id = 0
         elif sound_id >= self.n_sounds:
             sound_id = self.n_sounds - 1
+        note_hz_val = self._sanitize_note_hz(note_hz_val)
 
         # 1. Live touch_time state machine
         current_touch_time = float(self.touch_time_buf[0].item())
@@ -571,27 +607,38 @@ class SentireNN(nn.Module):
         nn.ar streaming entry point.
 
         Args:
-            x: [B, 4, T_frames] float32 control frames at sr / in_ratio Hz.
+            x: [1, 4, T_frames] float32 control frames at sr / in_ratio Hz.
                Channels: [sensor, sound_id, note_hz, reset].
 
         Returns:
-            audio: [B, 1, T_frames * in_ratio] float32 mono audio at sr Hz.
+            audio: [1, 1, T_frames * in_ratio] float32 mono audio at sr Hz.
         """
+        if x.dim() != 3 or x.shape[1] != 4:
+            raise RuntimeError(
+                "SentireNN expects input shape [1, 4, T_frames], got rank="
+                + str(x.dim())
+                + " channels="
+                + str(x.shape[1] if x.dim() >= 2 else -1)
+            )
         B = x.shape[0]
+        if B != 1:
+            raise RuntimeError(
+                "SentireNN only supports batch size 1 (mono streaming state), got B=" + str(B)
+            )
         T_frames = x.shape[2]
         n_out = T_frames * self.in_ratio
         out = torch.zeros(1, 1, n_out, dtype=torch.float32, device=x.device)
 
         for f in range(T_frames):
             rst_val = float(x[0, 3, f].item())
-            if rst_val > 0.5:
+            if (not math.isnan(rst_val)) and (not math.isinf(rst_val)) and rst_val > 0.5:
                 self.reset_state()
 
             cur_len = int(self.out_len_buf[0].item())
             if cur_len < self.in_ratio:
-                sensor_f = float(x[0, 0, f].item())
-                sound_f = int(round(float(x[0, 1, f].item())))
-                note_f = float(x[0, 2, f].item())
+                sensor_f = self._sanitize_sensor(float(x[0, 0, f].item()))
+                sound_f = self._sanitize_sound_id(float(x[0, 1, f].item()))
+                note_f = self._sanitize_note_hz(float(x[0, 2, f].item()))
                 blk = self._step_480(sensor_f, sound_f, note_f)
                 self.out_buf[cur_len : cur_len + self.block_size].copy_(blk)
                 cur_len = cur_len + self.block_size
@@ -603,8 +650,6 @@ class SentireNN(nn.Module):
                 self.out_buf[:rem].copy_(self.out_buf[self.in_ratio : cur_len].clone())
             self.out_len_buf.fill_(rem)
 
-        if B > 1:
-            return out.expand(B, 1, n_out).contiguous()
         return out
 
 

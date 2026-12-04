@@ -245,6 +245,94 @@ def test_control_and_state_reset():
     return True
 
 
+def test_nonfinite_control_sanitization_and_recovery():
+    """Regression: NaN/Inf controls must not corrupt GRU/phase state or require reset."""
+    ts_path = _ensure_exported_ts()
+    ts = torch.jit.load(ts_path, map_location="cpu").eval()
+
+    with torch.no_grad():
+        # 1) NaN, +Inf, -Inf on sensor followed by valid sensor=1.0 WITHOUT reset
+        for bad_val in (float("nan"), float("inf"), float("-inf")):
+            ts.reset_state()
+            # Prime with valid touch
+            x_valid = torch.zeros(1, 4, 8, dtype=torch.float32)  # 512 samples
+            x_valid[0, 0, :] = 1.0
+            y_pre = ts(x_valid)
+            assert torch.isfinite(y_pre).all(), f"Pre-injection output non-finite ({bad_val})"
+
+            # Inject non-finite sensor value
+            x_bad = torch.zeros(1, 4, 8, dtype=torch.float32)
+            x_bad[0, 0, :] = bad_val
+            y_bad = ts(x_bad)
+            assert torch.isfinite(y_bad).all(), f"Output became non-finite on sensor={bad_val}"
+
+            # Follow with valid sensor=1.0 WITHOUT reset -> must stay finite & recover audio
+            rec_chunks = [ts(x_valid)[0, 0].numpy() for _ in range(50)]
+            rec_wav = np.concatenate(rec_chunks)
+            assert np.isfinite(rec_wav).all(), (
+                f"State corrupted after sensor={bad_val}: subsequent output has NaN/Inf"
+            )
+            rec_rms = float(np.sqrt(np.mean(rec_wav ** 2)))
+            assert rec_rms > 0.01, (
+                f"Model failed to recover non-silent audio after sensor={bad_val}: rms={rec_rms}"
+            )
+
+        # 2) Non-finite sound_id, note_hz, reset, and huge finite sound_id/note_hz
+        ts.reset_state()
+        x_mix = torch.zeros(1, 4, 8, dtype=torch.float32)
+        x_mix[0, 0, :] = 0.5
+        x_mix[0, 1, 0] = float("nan")
+        x_mix[0, 1, 1] = float("inf")
+        x_mix[0, 1, 2] = 1e30
+        x_mix[0, 2, 0] = float("nan")
+        x_mix[0, 2, 1] = float("inf")
+        x_mix[0, 2, 2] = -100.0
+        x_mix[0, 2, 3] = 1e30
+        x_mix[0, 3, 0] = float("nan")
+        x_mix[0, 3, 1] = float("inf")
+        y_mix = ts(x_mix)
+        assert torch.isfinite(y_mix).all(), "Non-finite output on bad sound_id/note_hz/reset"
+
+        # 3) step_block() path also sanitizes NaN/Inf sensor and note_hz
+        ts.reset_state()
+        y_sb_nan = ts.step_block(float("nan"), 0, float("nan"), False)
+        y_sb_inf = ts.step_block(float("inf"), 0, float("inf"), False)
+        y_sb_rec = ts.step_block(0.5, 0, 0.0, False)
+        assert torch.isfinite(y_sb_nan).all()
+        assert torch.isfinite(y_sb_inf).all()
+        assert torch.isfinite(y_sb_rec).all()
+
+    print("✓ Non-finite (NaN/Inf) control sanitization & recovery test passed")
+    return True
+
+
+def test_rejects_unsupported_batch_size():
+    """Verify forward() explicitly rejects batch sizes != 1 and wrong channel counts."""
+    ts_path = _ensure_exported_ts()
+    ts = torch.jit.load(ts_path, map_location="cpu").eval()
+
+    with torch.no_grad():
+        for bad_shape, expected_substr in (
+            ((2, 4, 8), "batch size 1"),
+            ((0, 4, 8), "batch size 1"),
+            ((1, 3, 8), "expects input shape"),
+        ):
+            raised_msg = None
+            try:
+                _ = ts(torch.zeros(*bad_shape, dtype=torch.float32))
+            except (RuntimeError, torch.jit.Error) as exc:
+                raised_msg = str(exc)
+            assert raised_msg is not None, (
+                f"Expected RuntimeError/torch.jit.Error for unsupported input shape {bad_shape}"
+            )
+            assert expected_substr in raised_msg, (
+                f"Unexpected error message for {bad_shape}: {raised_msg}"
+            )
+
+    print("✓ Unsupported batch size / shape rejection test passed")
+    return True
+
+
 def test_scsynth_nn_load_and_audio():
     """Prove exported .ts loads via actual scsynth NN.load and generates non-silent audio."""
     if shutil.which("sclang") is None or shutil.which("scsynth") is None:
@@ -371,6 +459,8 @@ def main():
         ("TorchScript export & nn.ar ABI", test_torchscript_export_and_nnar_abi),
         ("Streaming reference parity", test_streaming_reference_parity),
         ("Control sensitivity & state/reset", test_control_and_state_reset),
+        ("NaN/Inf sanitization & recovery", test_nonfinite_control_sanitization_and_recovery),
+        ("Batch > 1 / shape rejection", test_rejects_unsupported_batch_size),
         ("scsynth NN.load & audio", test_scsynth_nn_load_and_audio),
     ]
     results = []
