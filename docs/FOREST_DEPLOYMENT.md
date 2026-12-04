@@ -26,12 +26,22 @@ The Forest DDSP model has been successfully trained, exported, and verified for 
 ### 2. Load Model in SuperCollider
 
 ```supercollider
+// Boot server first
+Server.local.boot;
+
 // Load the trained Forest DDSP model
-// NN.load(\name, path) is the correct API for nn.ar
-~forestModel = NN.load(\forestModel, "/path/to/forest_trained.ts");
+// NN.load(\name, path) loads on scsynth and caches description
+NN.load(\forestModel, "/path/to/forest_trained.ts");
+
+// Access the loaded model
+~forestModel = NN(\forestModel);
 
 // Verify it loaded
 ~forestModel.notNil;  // should return true
+
+// Optional: list available methods and attributes
+NN(\forestModel).methods;     // [forward]
+NN(\forestModel).attributes;  // [reset]
 ```
 
 ### 3. Basic Usage
