@@ -35,9 +35,10 @@ The upstream audio comes from the AHRC-funded **Sensing the Forest** project (gr
 - Archive: `42937__sensingtheforest__natural-soundscape-dataset-part-2.zip` (`20,698,813,016` bytes / ~19.74 GB, Zenodo checksum `md5:01feafa071d8dd2e5f1a60df362c6cc3`).
 - `scripts/forest/curate_forest.py` reads the ZIP64 Central Directory (~158 KB) and extracts only the 6 selected WAV members via strict **`HTTP 206 Partial Content`** byte ranges, **immediately aborting on `HTTP 200`** and verifying exact `Content-Range: bytes <start>-<end>/<total_size>` on every range read.
 - Every extracted member is verified against its ZIP local file header signature, compression method, **embedded local-header filename**, bounded DEFLATE decompression (`max_uncompressed_bytes = 64 MB`, zip-bomb defense), exact uncompressed size (`52,920,044` bytes), and CRC-32 before computing `original_sha256`.
-- **Excerpt selection criteria (strict, no clipped fallback)**: `window_s = 10.0`, `min_rms_dbfs = -65.0`, `max_peak_dbfs = -0.5`, `clipped_samples == 0`. If fewer than `max_excerpts` qualifying windows exist, the script raises `RuntimeError` instead of falling back to clipped windows.
+- **Excerpt selection criteria (strict, no clipped fallback)**: `window_s = 10.0`, `min_rms_dbfs = -65.0`, `max_peak_dbfs = -0.5`, `clipped_samples == 0` evaluated on **original stereo channels** (not mono downmix). If fewer than `max_excerpts` qualifying windows exist, the script raises `RuntimeError` instead of falling back to clipped windows.
+- **Retrospective guard note**: The hardened HTTP 206 `Content-Range`, local-header filename, and bounded decompression guards (and stereo per-channel clip/peak check) were added in follow-up review commits and were **not** retrospectively used during the original `b482e5d` download of `/tmp/opencode/forest-ddsp-data/raw/*.wav`. Existing WAVs were not re-downloaded and remain verified on disk by exact uncompressed size, CRC-32, SHA-256, and WAV header checks.
 - **Total downloaded**: `191,665,173` bytes (**`182.79 MB`**) under a `200 MB` cumulative cap (`40 MB` per-file cap).
-- **Local storage (outside git)**: `/tmp/opencode/forest-ddsp-data/` (`raw/*.wav`, `part2_internal_readme.txt`, original `forest_manifest.json` preserved untouched, and reviewed v2 `forest_manifest_reviewed.json` with full CC BY 4.0 attribution). No binary files are committed to git.
+- **Local storage (outside git)**: `/tmp/opencode/forest-ddsp-data/` (`raw/*.wav`, `part2_internal_readme.txt`, original v1 `forest_manifest.json` preserved untouched, and reviewed v2 `forest_manifest_reviewed.json` with full CC BY 4.0 attribution). No binary files are committed to git.
 
 ---
 
@@ -47,12 +48,12 @@ All 6 recordings are strictly after `2025-02-28` (same **RØDE LavalierGO + RØD
 
 Splits (**4 `train` / 1 `val` / 1 `test`**) are assigned at the **original-recording level** (and distinct calendar dates) **before** creating any 10-second excerpt windows. Zero recording IDs, calendar dates, or `original_sha256` hashes overlap across splits.
 
-| Split | Freesound ID | Date / Time | Freesound URL | Per-File / Record License | CRC-32 | `original_sha256` | Selected 10 s Excerpts (`[start_s, end_s)`) | Status |
+| Split | Freesound ID | Date / Time | Freesound URL | Per-File / Record License | CRC-32 | `original_sha256` | Selected v2 10 s Excerpts (`[start_s, end_s)`) | Status |
 | :--- | :---: | :---: | :--- | :--- | :---: | :--- | :--- | :---: |
 | `train` | `822797` | `2025-06-04 20:23` | `https://freesound.org/s/822797/` | CC0 / Zenodo CC-BY-4.0 | `449d17fe` | `2baa75c843975ca7dab5216cb8631fa6645ef2c5b744e314655eee9ab739a703` | `[0,10), [30,40), [60,70), [110,120), [240,250), [260,270)` | `UNVERIFIED_UNHEARD` |
-| `train` | `822812` | `2025-06-07 20:25` | `https://freesound.org/s/822812/` | CC0 / Zenodo CC-BY-4.0 | `ac12fe34` | `ea6a58b0ed65bdf790e54bd942d6b26d7153c03d3f1a4dedf86b6cd03f82e6e6` | `[40,50), [150,160), [200,210), [220,230), [240,250), [260,270)` | `UNVERIFIED_UNHEARD` |
-| `val` | `822960` | `2025-07-02 13:07` | `https://freesound.org/s/822960/` | CC0 / Zenodo CC-BY-4.0 | `0f17d1b8` | `2a0cfcc42e244ba4fc74a2a4ebb4bc41b44b9bd5caa5026f54c24613af95d71d` | `[10,20), [110,120), [120,130), [270,280), [280,290), [290,300)` | `UNVERIFIED_UNHEARD` |
-| `train` | `830641` | `2025-07-31 20:04` | `https://freesound.org/s/830641/` | CC0 / Zenodo CC-BY-4.0 | `a02ac1ff` | `50d532359563abceec6edb716a67e8e6308e277ef0e696bfa0dac5300de9c1ba` | `[10,20), [50,60), [80,90), [110,120), [120,130), [180,190)` | `UNVERIFIED_UNHEARD` |
+| `train` | `822812` | `2025-06-07 20:25` | `https://freesound.org/s/822812/` | CC0 / Zenodo CC-BY-4.0 | `ac12fe34` | `ea6a58b0ed65bdf790e54bd942d6b26d7153c03d3f1a4dedf86b6cd03f82e6e6` | `[220,230), [230,240), [240,250), [250,260), [260,270), [270,280)` | `UNVERIFIED_UNHEARD` |
+| `val` | `822960` | `2025-07-02 13:07` | `https://freesound.org/s/822960/` | CC0 / Zenodo CC-BY-4.0 | `0f17d1b8` | `2a0cfcc42e244ba4fc74a2a4ebb4bc41b44b9bd5caa5026f54c24613af95d71d` | `[10,20), [90,100), [110,120), [120,130), [270,280), [280,290)` | `UNVERIFIED_UNHEARD` |
+| `train` | `830641` | `2025-07-31 20:04` | `https://freesound.org/s/830641/` | CC0 / Zenodo CC-BY-4.0 | `a02ac1ff` | `50d532359563abceec6edb716a67e8e6308e277ef0e696bfa0dac5300de9c1ba` | `[10,20), [80,90), [120,130), [180,190), [280,290), [290,300)` | `UNVERIFIED_UNHEARD` |
 | `train` | `830645` | `2025-08-01 13:09` | `https://freesound.org/s/830645/` | CC0 / Zenodo CC-BY-4.0 | `49e93501` | `148a8b8f65799ea0468f294f2056b8177544edad60f1d1af0205bf8b2cd74d95` | `[20,30), [80,90), [160,170), [170,180), [200,210), [270,280)` | `UNVERIFIED_UNHEARD` |
 | `test` | `830737` | `2025-08-19 20:16` | `https://freesound.org/s/830737/` | CC0 / Zenodo CC-BY-4.0 | `b6b186a9` | `28da3539f420a1e36a4528cebbfc9645669f023b2bf75e930bf32fba32f3e0cc` | `[50,60), [70,80), [170,180), [180,190), [200,210), [230,240)` | `UNVERIFIED_UNHEARD` |
 
@@ -82,14 +83,15 @@ ffplay -nodisp -autoexit -ss 220 -t 10 -af "volume=25dB" \
 ## 5. Reproducible Commands & Verification
 
 ```bash
-# 1. Offline unit self-test (9 checks: HTTP 200 abort, exact Content-Range, single-file &
+# 1. Offline unit self-test (10 checks: HTTP 200 abort, exact Content-Range, single-file &
 #    cumulative byte caps, local-header filename, zip-bomb bound, CRC-32 mismatch,
-#    clipped-window refusal, split/license/bounds/overlap manifest validation)
+#    stereo one-channel clipped refusal, resolved samefile/symlink alias guard, and
+#    strict v2 manifest mutation tests)
 python3 scripts/forest/curate_forest.py --self-test
 
-# 2. Reproduce capped HTTP 206 curation into /tmp/opencode/forest-ddsp-data (outside git)
+# 2. Reproduce capped HTTP 206 curation into a FRESH directory (never overwrites existing data)
 python3 scripts/forest/curate_forest.py \
-  --out-dir /tmp/opencode/forest-ddsp-data \
+  --out-dir /tmp/opencode/forest-ddsp-repro \
   --n-recordings 6 \
   --max-total-mb 200 \
   --max-file-mb 40 \
@@ -101,14 +103,14 @@ python3 scripts/forest/curate_forest.py \
 python3 scripts/forest/curate_forest.py \
   --verify-manifest /tmp/opencode/forest-ddsp-data/forest_manifest.json
 
-# 4. Emit reviewed v2 manifest from existing local WAVs (no download; preserves original)
+# 4. Emit a new reviewed v2 manifest to a fresh path (no download; refuses to overwrite)
 python3 scripts/forest/curate_forest.py \
   --emit-reviewed-manifest /tmp/opencode/forest-ddsp-data/forest_manifest.json \
-  --reviewed-output /tmp/opencode/forest-ddsp-data/forest_manifest_reviewed.json
+  --reviewed-output /tmp/opencode/forest-ddsp-data/forest_manifest_reviewed_new.json
 
-# 5. Strictly verify reviewed v2 manifest (3 splits, split_summary consistency, excerpt bounds
-#    vs on-disk WAV duration, non-clipping, licenses/CC BY 4.0 attribution, CRC-32, SHA-256,
-#    and zero recording/date/hash overlap)
+# 5. Strictly verify existing reviewed v2 manifest (3 splits, split_summary, excerpt bounds
+#    & format vs on-disk WAV, finite rms/bounds & floor, non-clipping, exact Part 2 CC BY 4.0
+#    attribution/URLs + CC0 URLs, CRC-32, SHA-256, and zero recording/date/hash overlap)
 python3 scripts/forest/curate_forest.py \
   --verify-manifest /tmp/opencode/forest-ddsp-data/forest_manifest_reviewed.json \
   --strict-attribution

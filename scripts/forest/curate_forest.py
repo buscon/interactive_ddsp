@@ -561,9 +561,10 @@ def analyze_wav_excerpts(
 
     samples = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
     if n_channels > 1:
-        samples = samples.reshape(-1, n_channels)
-        mono = samples.mean(axis=1)
+        samples_ch = samples.reshape(-1, n_channels)
+        mono = samples_ch.mean(axis=1)
     else:
+        samples_ch = samples.reshape(-1, 1)
         mono = samples
 
     duration_s = n_frames / float(sr)
@@ -576,12 +577,13 @@ def analyze_wav_excerpts(
         s0 = w_idx * win_samples
         s1 = s0 + win_samples
         seg = mono[s0:s1]
+        raw_seg = samples_ch[s0:s1, :]  # original per-channel samples for clip/peak check
 
         rms = float(np.sqrt(np.mean(seg * seg) + 1e-12))
-        peak = float(np.max(np.abs(seg)))
+        peak = float(np.max(np.abs(raw_seg)))
         rms_db = 20.0 * math.log10(max(rms, 1e-9))
         peak_db = 20.0 * math.log10(max(peak, 1e-9))
-        clipped = int(np.sum(np.abs(seg) >= 0.999))
+        clipped = int(np.sum(np.abs(raw_seg) >= 0.999))
 
         n_sub = len(seg) // sub_samples
         sub_rms = np.sqrt(
@@ -656,18 +658,19 @@ def validate_manifest_invariants(
 ) -> List[str]:
     """
     Verify leak-free 3-way splits, split_summary consistency, excerpt bounds vs WAV
-    duration, clipping/audition invariants, licenses/attribution, and disk hashes/CRC-32.
+    duration, clipping/finite/RMS-floor invariants, licenses/attribution, audio
+    metadata, and disk hashes/CRC-32.
 
-    Returns a list of non-fatal compatibility warnings (e.g., v1 manifest missing v2
-    attribution block when strict_attribution=False). Raises ManifestValidationError
-    on any invariant violation.
+    Returns a list of non-fatal compatibility warnings (only for v1 manifests when
+    strict_attribution=False). Raises ManifestValidationError on any violation.
     """
     warnings_out: List[str] = []
+    is_v2_strict = strict_attribution or (manifest.get("schema_version") == "forest_curation_v2")
     recs = manifest.get("recordings", [])
     if not recs:
         raise ManifestValidationError("Manifest contains zero recordings")
 
-    # Attribution completeness check (strict for v2 or --strict-attribution)
+    # Attribution & URL completeness check (strict for v2 or --strict-attribution)
     sources = manifest.get("sources", {})
     attr = sources.get("zenodo_part2_attribution")
     if attr is None:
@@ -675,7 +678,7 @@ def validate_manifest_invariants(
             "Manifest is missing sources.zenodo_part2_attribution (v1 schema); "
             "emit a reviewed v2 manifest for full CC BY 4.0 creator/DOI/license-URL metadata."
         )
-        if strict_attribution or manifest.get("schema_version") == "forest_curation_v2":
+        if is_v2_strict:
             raise ManifestValidationError(msg)
         warnings_out.append(msg)
     else:
@@ -685,8 +688,24 @@ def validate_manifest_invariants(
             raise ManifestValidationError(
                 f"Incomplete Part 2 creators in attribution: got {sorted(names)}"
             )
-        if attr.get("doi") != ZENODO_PART2_DOI or not attr.get("zenodo_record_license_url"):
-            raise ManifestValidationError("Incomplete DOI or CC BY 4.0 license URL in attribution")
+        if attr.get("doi") != ZENODO_PART2_DOI or attr.get("doi_url") != ZENODO_PART2_DOI_URL:
+            raise ManifestValidationError("Invalid DOI or DOI URL in Part 2 attribution")
+        if (
+            attr.get("zenodo_record_license_id") != ZENODO_PART2_LICENSE_ID
+            or attr.get("zenodo_record_license_url") != ZENODO_PART2_LICENSE_URL
+        ):
+            raise ManifestValidationError("Invalid Part 2 CC BY 4.0 license ID or URL in attribution")
+        if (
+            attr.get("per_file_freesound_license") != "Creative Commons 0"
+            or attr.get("per_file_freesound_license_url") != CC0_LICENSE_URL
+        ):
+            raise ManifestValidationError("Invalid per-file CC0 license or URL in attribution")
+
+    # Determine RMS floor for strict validation
+    sel_crit = manifest.get("selection_criteria", {})
+    min_rms_floor = float(sel_crit.get("min_rms_dbfs", DEFAULT_MIN_RMS_DBFS))
+    if not math.isfinite(min_rms_floor):
+        raise ManifestValidationError(f"Non-finite min_rms_dbfs floor: {min_rms_floor!r}")
 
     split_ids: Dict[str, set] = defaultdict(set)
     split_hashes: Dict[str, set] = defaultdict(set)
@@ -705,20 +724,53 @@ def validate_manifest_invariants(
                 f"Non-CC0 per-file license on {rec.get('freesound_id')}: {rec.get('freesound_license')!r}"
             )
         z_lic = rec.get("zenodo_record_license")
-        if z_lic not in ("cc-by-4.0", "cc-zero"):
+        z_rid = rec.get("zenodo_record_id")
+        if z_rid == ZENODO_PART2_ID or is_v2_strict:
+            if z_lic != ZENODO_PART2_LICENSE_ID:
+                raise ManifestValidationError(
+                    f"Expected Part 2 zenodo_record_license={ZENODO_PART2_LICENSE_ID!r} "
+                    f"on {rec.get('freesound_id')}, got {z_lic!r}"
+                )
+        elif z_lic not in ("cc-by-4.0", "cc-zero"):
             raise ManifestValidationError(
                 f"Unexpected zenodo_record_license on {rec.get('freesound_id')}: {z_lic!r}"
             )
+
+        if is_v2_strict:
+            if rec.get("zenodo_record_license_url") != ZENODO_PART2_LICENSE_URL:
+                raise ManifestValidationError(
+                    f"Missing or wrong zenodo_record_license_url on {rec.get('freesound_id')}"
+                )
+            if rec.get("freesound_license_url") != CC0_LICENSE_URL:
+                raise ManifestValidationError(
+                    f"Missing or wrong freesound_license_url on {rec.get('freesound_id')}"
+                )
+            crc_str = rec.get("crc32")
+            if not isinstance(crc_str, str) or not re.match(r"^[0-9a-f]{8}$", crc_str.lower()):
+                raise ManifestValidationError(
+                    f"Missing or invalid crc32 on {rec.get('freesound_id')}: {crc_str!r}"
+                )
 
         fs_id = rec["freesound_id"]
         split_ids[split].add(fs_id)
         split_hashes[split].add(rec["original_sha256"])
         split_dates[split].add(rec["date"])
 
-        # Duration & disk integrity
-        declared_dur = None
-        if "audio_metadata" in rec and "duration_s" in rec["audio_metadata"]:
-            declared_dur = float(rec["audio_metadata"]["duration_s"])
+        # Audio metadata validation
+        ameta = rec.get("audio_metadata")
+        if not isinstance(ameta, dict):
+            raise ManifestValidationError(f"Missing audio_metadata on {fs_id}")
+        for req_k in ("sample_rate_hz", "channels", "sample_width_bytes", "duration_s"):
+            if req_k not in ameta:
+                raise ManifestValidationError(f"Missing audio_metadata.{req_k} on {fs_id}")
+        declared_sr = int(ameta["sample_rate_hz"])
+        declared_ch = int(ameta["channels"])
+        declared_sw = int(ameta["sample_width_bytes"])
+        declared_dur = float(ameta["duration_s"])
+        if declared_sr <= 0 or declared_ch <= 0 or declared_sw != 2 or not (math.isfinite(declared_dur) and declared_dur > 0.0):
+            raise ManifestValidationError(
+                f"Invalid audio_metadata on {fs_id}: sr={declared_sr}, ch={declared_ch}, sw={declared_sw}, dur={declared_dur}"
+            )
 
         disk_dur = None
         if check_disk:
@@ -747,15 +799,23 @@ def validate_manifest_invariants(
                         f"CRC-32 mismatch for {local_path}: {actual_crc} != {rec['crc32']}"
                     )
             with wave.open(local_path, "rb") as wf:
-                disk_dur = wf.getnframes() / float(wf.getframerate())
-            if declared_dur is not None and abs(disk_dur - declared_dur) > 0.01:
+                disk_sr = wf.getframerate()
+                disk_ch = wf.getnchannels()
+                disk_sw = wf.getsampwidth()
+                disk_dur = wf.getnframes() / float(disk_sr)
+            if disk_sr != declared_sr or disk_ch != declared_ch or disk_sw != declared_sw:
+                raise ManifestValidationError(
+                    f"WAV format mismatch for {local_path}: "
+                    f"disk=({disk_sr},{disk_ch},{disk_sw}) vs manifest=({declared_sr},{declared_ch},{declared_sw})"
+                )
+            if abs(disk_dur - declared_dur) > 0.01:
                 raise ManifestValidationError(
                     f"WAV duration mismatch for {local_path}: disk={disk_dur:.3f}s vs manifest={declared_dur:.3f}s"
                 )
 
         effective_dur = disk_dur if disk_dur is not None else declared_dur
 
-        # Check non-overlapping excerpt boundaries, bounds vs duration, non-clipping, audition status
+        # Check non-overlapping finite excerpt boundaries, bounds vs duration, non-clipping, RMS floor
         excerpts = rec.get("excerpts", [])
         if not excerpts:
             raise ManifestValidationError(f"Recording {fs_id} has zero excerpts")
@@ -763,6 +823,10 @@ def validate_manifest_invariants(
         for ex in excerpts:
             start_s = float(ex["start_s"])
             end_s = float(ex["end_s"])
+            if not (math.isfinite(start_s) and math.isfinite(end_s)):
+                raise ManifestValidationError(
+                    f"Non-finite excerpt bounds [{start_s}, {end_s}) in {fs_id}"
+                )
             if start_s < 0.0 or end_s <= start_s:
                 raise ManifestValidationError(
                     f"Invalid excerpt interval [{start_s}, {end_s}) in {fs_id}"
@@ -771,18 +835,36 @@ def validate_manifest_invariants(
                 raise ManifestValidationError(
                     f"Overlapping excerpt in {fs_id}: {start_s} < {prev_end}"
                 )
-            if effective_dur is not None and end_s > effective_dur + 1e-6:
+            if end_s > effective_dur + 1e-6:
                 raise ManifestValidationError(
                     f"Excerpt end_s={end_s} exceeds WAV duration {effective_dur:.3f}s in {fs_id}"
                 )
+            if is_v2_strict:
+                for req_ex_k in ("rms_dbfs", "peak_dbfs", "clipped_samples"):
+                    if req_ex_k not in ex:
+                        raise ManifestValidationError(
+                            f"Missing excerpt.{req_ex_k} in {fs_id}"
+                        )
+            if "rms_dbfs" in ex:
+                rms_val = float(ex["rms_dbfs"])
+                if not math.isfinite(rms_val):
+                    raise ManifestValidationError(f"Non-finite rms_dbfs in {fs_id}: {rms_val!r}")
+                if rms_val < min_rms_floor:
+                    raise ManifestValidationError(
+                        f"Excerpt rms_dbfs={rms_val} below floor {min_rms_floor} in {fs_id}"
+                    )
             if ex.get("clipped_samples", 0) != 0:
                 raise ManifestValidationError(
                     f"Clipped excerpt admitted in {fs_id}: clipped_samples={ex.get('clipped_samples')}"
                 )
-            if "peak_dbfs" in ex and float(ex["peak_dbfs"]) >= DEFAULT_MAX_PEAK_DBFS:
-                raise ManifestValidationError(
-                    f"Near-clipped excerpt admitted in {fs_id}: peak_dbfs={ex['peak_dbfs']}"
-                )
+            if "peak_dbfs" in ex:
+                peak_val = float(ex["peak_dbfs"])
+                if not math.isfinite(peak_val):
+                    raise ManifestValidationError(f"Non-finite peak_dbfs in {fs_id}: {peak_val!r}")
+                if peak_val >= DEFAULT_MAX_PEAK_DBFS:
+                    raise ManifestValidationError(
+                        f"Near-clipped excerpt admitted in {fs_id}: peak_dbfs={peak_val}"
+                    )
             if ex.get("audition_status") != "UNVERIFIED_UNHEARD":
                 raise ManifestValidationError(
                     f"Expected UNVERIFIED_UNHEARD status in {fs_id}, got {ex.get('audition_status')!r}"
@@ -794,12 +876,14 @@ def validate_manifest_invariants(
         if not split_ids[req_split]:
             raise ManifestValidationError(f"Missing or empty required split: {req_split!r}")
 
-    # Ensure split_summary (if present) exactly matches actual recording splits
+    # Require split_summary in v2 strict mode; always validate if present
+    if is_v2_strict and "split_summary" not in manifest:
+        raise ManifestValidationError("Missing required split_summary in strict v2 manifest")
     if "split_summary" in manifest:
         summary = manifest["split_summary"]
-        if set(summary.keys()) != {"train", "val", "test"}:
+        if not isinstance(summary, dict) or set(summary.keys()) != {"train", "val", "test"}:
             raise ManifestValidationError(
-                f"split_summary keys mismatch: got {sorted(summary.keys())}"
+                f"split_summary keys mismatch: got {sorted(summary.keys()) if isinstance(summary, dict) else type(summary)}"
             )
         for sp in ("train", "val", "test"):
             if set(summary[sp]) != split_ids[sp] or len(summary[sp]) != len(split_ids[sp]):
@@ -819,23 +903,40 @@ def validate_manifest_invariants(
     return warnings_out
 
 
+def _guard_no_overwrite(output_path: str, source_path: Optional[str] = None) -> None:
+    """Prevent aliasing via resolved realpath/samefile and refuse overwriting existing manifests."""
+    dst_real = os.path.realpath(output_path)
+    if source_path is not None:
+        src_real = os.path.realpath(source_path)
+        if src_real == dst_real:
+            raise ValueError(
+                f"Refusing to overwrite source manifest (resolved path alias): {dst_real}"
+            )
+        if os.path.exists(output_path) and os.path.exists(source_path) and os.path.samefile(source_path, output_path):
+            raise ValueError(
+                f"Refusing to overwrite source manifest (samefile): {output_path}"
+            )
+    if os.path.exists(output_path):
+        raise FileExistsError(
+            f"Refusing to overwrite existing manifest at {output_path}; choose a fresh path."
+        )
+
+
 def emit_reviewed_manifest(source_manifest_path: str, output_manifest_path: str) -> str:
     """
     Create an explicit reviewed v2 manifest from an existing manifest + local WAVs
-    without overwriting the original manifest and without downloading anything.
+    without overwriting any existing manifest and without downloading anything.
     """
-    if os.path.abspath(source_manifest_path) == os.path.abspath(output_manifest_path):
-        raise ValueError("Refusing to overwrite original manifest in place; choose a distinct path")
+    _guard_no_overwrite(output_manifest_path, source_path=source_manifest_path)
 
     with open(source_manifest_path) as f:
         src = json.load(f)
 
-    # Validate original manifest on disk first
     validate_manifest_invariants(src, check_disk=True, strict_attribution=False)
 
     reviewed = json.loads(json.dumps(src))
     reviewed["schema_version"] = "forest_curation_v2"
-    reviewed["reviewed_from_manifest"] = os.path.abspath(source_manifest_path)
+    reviewed["reviewed_from_manifest"] = os.path.realpath(source_manifest_path)
     reviewed["generated_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     reviewed["sources"]["zenodo_part2_attribution"] = build_part2_attribution_block()
     reviewed["sources"]["zenodo_part2_license_url"] = ZENODO_PART2_LICENSE_URL
@@ -845,10 +946,16 @@ def emit_reviewed_manifest(source_manifest_path: str, output_manifest_path: str)
         "min_rms_dbfs": DEFAULT_MIN_RMS_DBFS,
         "max_peak_dbfs": DEFAULT_MAX_PEAK_DBFS,
         "require_zero_clipped_samples": True,
+        "peak_clip_evaluated_on": "original_stereo_channels",
         "fallback_to_clipped_disabled": True,
     }
+    reviewed["retrospective_guard_note"] = (
+        "Hardened HTTP 206 Content-Range, local-header filename, and bounded decompression "
+        "guards were added after the original WAV extraction and were not retrospectively "
+        "executed during the original download; local WAVs remain verified on disk by size, "
+        "CRC-32, SHA-256, and WAV header checks."
+    )
 
-    # Re-run strict excerpt analysis on existing local WAVs (no downloads)
     new_audition_queue = []
     for rec in reviewed["recordings"]:
         audio_meta, excerpts = analyze_wav_excerpts(
@@ -896,6 +1003,8 @@ def run_curation(
     excerpts_per_recording: int = 6,
     min_rms_dbfs: float = DEFAULT_MIN_RMS_DBFS,
 ) -> str:
+    manifest_path = os.path.join(out_dir, "forest_manifest.json")
+    _guard_no_overwrite(manifest_path)
     os.makedirs(out_dir, exist_ok=True)
     raw_dir = os.path.join(out_dir, "raw")
     os.makedirs(raw_dir, exist_ok=True)
@@ -1254,27 +1363,43 @@ def run_self_test() -> int:
     assert caught, "Expected CRC-32 mismatch rejection"
     checks += 1
 
-    # 7. Clipped-window refusal (no silent fallback to clipped windows)
+    # 7. Clipped-window refusal on original stereo channels (one channel clipped, other zero)
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
         clipped_wav = tf.name
     try:
         sr = 8000
-        # 20 seconds of full-scale clipped audio (2 windows of 10s, both clipped)
-        arr = np.full(sr * 20, 32767, dtype=np.int16)
+        # 20 seconds stereo: L=+32767 (clipped), R=0 (mono downmix would be 0.5 / -6 dBFS!)
+        stereo = np.zeros((sr * 20, 2), dtype=np.int16)
+        stereo[:, 0] = 32767
         with wave.open(clipped_wav, "wb") as wf:
-            wf.setnchannels(1)
+            wf.setnchannels(2)
             wf.setsampwidth(2)
             wf.setframerate(sr)
-            wf.writeframes(arr.tobytes())
+            wf.writeframes(stereo.tobytes())
         caught = False
         try:
             analyze_wav_excerpts(clipped_wav, window_s=10.0, max_excerpts=1)
         except RuntimeError as exc:
             caught = "Insufficient qualifying non-clipped excerpts" in str(exc)
-        assert caught, "Expected RuntimeError refusing clipped windows"
+        assert caught, "Expected RuntimeError refusing stereo-one-channel-clipped windows"
     finally:
         if os.path.exists(clipped_wav):
             os.remove(clipped_wav)
+    checks += 1
+
+    # 7b. Resolved samefile / symlink alias guard prevents overwriting existing manifest
+    with tempfile.TemporaryDirectory() as td:
+        orig_p = os.path.join(td, "orig.json")
+        link_p = os.path.join(td, "alias.json")
+        with open(orig_p, "w") as f:
+            f.write("{}")
+        os.symlink(orig_p, link_p)
+        caught_alias = False
+        try:
+            _guard_no_overwrite(link_p, source_path=orig_p)
+        except ValueError as exc:
+            caught_alias = "alias" in str(exc) or "samefile" in str(exc)
+        assert caught_alias, "Expected symlink alias rejection in _guard_no_overwrite"
     checks += 1
 
     # 8. Candidate selection + recording-level split + manifest validation (no swallowed assertions!)
@@ -1312,6 +1437,7 @@ def run_self_test() -> int:
     valid_manifest = {
         "schema_version": "forest_curation_v2",
         "sources": {"zenodo_part2_attribution": build_part2_attribution_block()},
+        "selection_criteria": {"min_rms_dbfs": DEFAULT_MIN_RMS_DBFS},
         "split_summary": {
             sp: [c["freesound_id"] for c in chosen if splits[c["freesound_id"]] == sp]
             for sp in ("train", "val", "test")
@@ -1320,16 +1446,25 @@ def run_self_test() -> int:
             {
                 "freesound_id": c["freesound_id"],
                 "freesound_license": c["freesound_license"],
-                "zenodo_record_license": "cc-by-4.0",
+                "freesound_license_url": CC0_LICENSE_URL,
+                "zenodo_record_id": ZENODO_PART2_ID,
+                "zenodo_record_license": ZENODO_PART2_LICENSE_ID,
+                "zenodo_record_license_url": ZENODO_PART2_LICENSE_URL,
+                "crc32": c["crc32"],
                 "date": c["date"],
                 "split": splits[c["freesound_id"]],
                 "original_sha256": hashlib.sha256(c["freesound_id"].encode()).hexdigest(),
                 "uncompressed_size": 1000,
                 "local_path": "/nonexistent",
-                "audio_metadata": {"duration_s": 300.0},
+                "audio_metadata": {
+                    "sample_rate_hz": 44100,
+                    "channels": 2,
+                    "sample_width_bytes": 2,
+                    "duration_s": 300.0,
+                },
                 "excerpts": [
-                    {"start_s": 0.0, "end_s": 10.0, "clipped_samples": 0, "peak_dbfs": -10.0, "audition_status": "UNVERIFIED_UNHEARD"},
-                    {"start_s": 20.0, "end_s": 30.0, "clipped_samples": 0, "peak_dbfs": -10.0, "audition_status": "UNVERIFIED_UNHEARD"},
+                    {"start_s": 0.0, "end_s": 10.0, "rms_dbfs": -45.0, "clipped_samples": 0, "peak_dbfs": -10.0, "audition_status": "UNVERIFIED_UNHEARD"},
+                    {"start_s": 20.0, "end_s": 30.0, "rms_dbfs": -50.0, "clipped_samples": 0, "peak_dbfs": -10.0, "audition_status": "UNVERIFIED_UNHEARD"},
                 ],
             }
             for c in chosen
@@ -1338,7 +1473,8 @@ def run_self_test() -> int:
     validate_manifest_invariants(valid_manifest, check_disk=False, strict_attribution=True)
     checks += 1
 
-    # 9. Negative manifest checks (each uses ManifestValidationError so AssertionError is never swallowed)
+    # 9. Negative manifest mutation tests (strict v2: split_summary, crc32, licenses/URLs,
+    #    finite bounds/rms & floor, audio_metadata, overlap)
     def assert_manifest_fails(mutator, expected_substr: str):
         m = json.loads(json.dumps(valid_manifest))
         mutator(m)
@@ -1356,20 +1492,52 @@ def run_self_test() -> int:
         "SHA-256 overlap",
     )
     assert_manifest_fails(
+        lambda m: m.pop("split_summary"),
+        "Missing required split_summary",
+    )
+    assert_manifest_fails(
         lambda m: m["split_summary"]["test"].append("999999"),
         "split_summary['test'] mismatch",
+    )
+    assert_manifest_fails(
+        lambda m: m["recordings"][0].pop("crc32"),
+        "Missing or invalid crc32",
     )
     assert_manifest_fails(
         lambda m: m["recordings"][0]["excerpts"][-1].__setitem__("end_s", 350.0),
         "exceeds WAV duration",
     )
     assert_manifest_fails(
+        lambda m: m["recordings"][0]["excerpts"][0].__setitem__("start_s", float("nan")),
+        "Non-finite excerpt bounds",
+    )
+    assert_manifest_fails(
+        lambda m: m["recordings"][0]["excerpts"][0].__setitem__("rms_dbfs", float("nan")),
+        "Non-finite rms_dbfs",
+    )
+    assert_manifest_fails(
+        lambda m: m["recordings"][0]["excerpts"][0].__setitem__("rms_dbfs", -70.0),
+        "below floor",
+    )
+    assert_manifest_fails(
+        lambda m: m["recordings"][0]["audio_metadata"].__setitem__("sample_rate_hz", 0),
+        "Invalid audio_metadata",
+    )
+    assert_manifest_fails(
         lambda m: [r.__setitem__("split", "train") for r in m["recordings"]],
         "Missing or empty required split",
     )
     assert_manifest_fails(
-        lambda m: m["recordings"][0].__setitem__("zenodo_record_license", "proprietary"),
-        "Unexpected zenodo_record_license",
+        lambda m: m["recordings"][0].__setitem__("zenodo_record_license", "cc-zero"),
+        "Expected Part 2 zenodo_record_license='cc-by-4.0'",
+    )
+    assert_manifest_fails(
+        lambda m: m["recordings"][0].__setitem__("zenodo_record_license_url", "https://example.invalid"),
+        "Missing or wrong zenodo_record_license_url",
+    )
+    assert_manifest_fails(
+        lambda m: m["sources"]["zenodo_part2_attribution"].__setitem__("doi_url", "https://example.invalid"),
+        "Invalid DOI or DOI URL",
     )
     checks += 1
 
