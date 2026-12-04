@@ -60,7 +60,11 @@ SEE ALSO:
 // Configuration
 // ============================================================================
 
-var modelPath = "/tmp/opencode/forest-ddsp-export/forest_trained.ts";
+// Model path: relative to this file's directory (adjust if needed)
+var modelPath = PathName.thisDir.dirname ++ "/forest_trained.ts";
+// Alternative: absolute path on your system
+// var modelPath = "/Users/yourname/Documents/Bamberg/interactive_ddsp/forest_trained.ts";
+
 var sr = 48000;           // Model sample rate
 var inRatio = 64;         // Control rate divisor (48000/64 = 750 Hz control rate)
 var outRatio = 1;         // Output rate (1 = full rate)
