@@ -228,7 +228,7 @@ Routine {
         // The model expects 4 control channels
         // We'll use Control UGens to provide the input
         
-        var synth, controlBus, audioBus;
+        var synth, controlBus, audioBus, level, isReasonableLevel, isNotPureNoise;
         var sensorVal = 0.5;
         var touchTime = 5.0;  // Non-zero touch time for foliage effect
         var touchRaw = 5.0;
@@ -269,7 +269,7 @@ Routine {
             ~postTest.value("Basic forward pass (trained)", false, "Synth failed to start");
         } {
             // Check for audio output (not silence)
-            var level = oscillography(server, audioBus, 0.1);
+            level = oscillography(server, audioBus, 0.1);
             
             if (level < 0.001) {
                 ~postTest.value("Basic forward pass (trained)", false, "Output is silent (level=%)".format(level));
@@ -277,8 +277,8 @@ Routine {
                 // For trained model, we expect foliage-like sound
                 // This should be smoother than random noise
                 // RMS level around 0.01-0.1 is typical for foliage sounds
-                var isReasonableLevel = level > 0.0001;  // At least some output
-                var isNotPureNoise = level < 0.5;  // Not pure clipping
+                isReasonableLevel = level > 0.0001;  // At least some output
+                isNotPureNoise = level < 0.5;  // Not pure clipping
                 
                 if (isReasonableLevel and: { isNotPureNoise }) {
                     ~postTest.value("Basic forward pass (trained)", true, "Output level: %.3f (foliage-like)".format(level));
