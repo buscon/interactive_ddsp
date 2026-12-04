@@ -308,7 +308,7 @@ Routine {
     "Expected: Foliage sound modulates with sensor control (0→1)".postln;
     
     try {
-        var synth, controlBus, audioBus;
+        var synth, controlBus, audioBus, level, isReasonableLevel, isNotPureNoise;
         var testTime = 1.0;
         var nFrames = (testTime * 100).floor;  // 100 Hz control rate
         
@@ -339,15 +339,15 @@ Routine {
         };
         
         // Check output
-        var level = oscillography(server, audioBus, 0.5);
+        level = oscillography(server, audioBus, 0.5);
         
         if (level < 0.001) {
             ~postTest.value("Streaming behavior (trained)", false, "Output is silent during streaming");
         } {
             // For trained model, we expect continuous foliage-like output
             // that should vary with sensor control
-            var isReasonableLevel = level > 0.0001;
-            var isNotPureNoise = level < 0.5;
+            isReasonableLevel = level > 0.0001;
+            isNotPureNoise = level < 0.5;
             
             if (isReasonableLevel and: { isNotPureNoise }) {
                 ~postTest.value("Streaming behavior (trained)", true, "Continuous output: %.3f (modulated)".format(level));
@@ -378,10 +378,12 @@ Routine {
         // For stateless models (like this export), reset may be a no-op
         // This test verifies the model handles repeated initialization
         
-        var synth1, synth2;
-        var controlBus = Bus.control(server, nControlChannels);
-        var audioBus1 = Bus.audio(server, 1);
-        var audioBus2 = Bus.audio(server, 1);
+        var synth1, synth2, bothRunning;
+        var controlBus, audioBus1, audioBus2;
+        
+        controlBus = Bus.control(server, nControlChannels);
+        audioBus1 = Bus.audio(server, 1);
+        audioBus2 = Bus.audio(server, 1);
         
         controlBus.set(0.5, 5.0, 5.0, 0.0);
         
@@ -402,7 +404,7 @@ Routine {
         0.2.wait;
         
         // Both should be running
-        var bothRunning = synth1.isPlaying and: { synth2.isPlaying };
+        bothRunning = synth1.isPlaying and: { synth2.isPlaying };
         
         if (bothRunning) {
             ~postTest.value("Reset/reinit", true, "Multiple instances coexist");
@@ -431,29 +433,33 @@ Routine {
     "Expected: All sound IDs produce foliage-like output".postln;
     
     try {
-        var controlBus = Bus.control(server, nControlChannels);
-        var audioBus = Bus.audio(server, 1);
+        var controlBus, audioBus, synth, level, isReasonableLevel, isNotPureNoise;
+        
+        controlBus = Bus.control(server, nControlChannels);
+        audioBus = Bus.audio(server, 1);
         
         // Test with touch time
         controlBus.set(0.5, 5.0, 5.0, 0.0);
         
         // Create synth with sound_id input
         // The model should handle different sound IDs
-        var synth = SynthDef(\forest_trained_soundid, { |cb, ab|
-            var controls = In.kr(cb, nControlChannels);
-            var audio = model.ar(controls);
+        synth = SynthDef(\forest_trained_soundid, { |cb, ab|
+            var controls, audio;
+            
+            controls = In.kr(cb, nControlChannels);
+            audio = model.ar(controls);
             Out.ar(ab, audio);
         }).play(server, [\cb, controlBus.index, \ab, audioBus.index]);
         
         0.5.wait;
         
-        var level = oscillography(server, audioBus, 0.1);
+        level = oscillography(server, audioBus, 0.1);
         
         if (level < 0.001) {
             ~postTest.value("Sound ID handling", false, "Output is silent");
         } {
-            var isReasonableLevel = level > 0.0001;
-            var isNotPureNoise = level < 0.5;
+            isReasonableLevel = level > 0.0001;
+            isNotPureNoise = level < 0.5;
             
             if (isReasonableLevel and: { isNotPureNoise }) {
                 ~postTest.value("Sound ID handling", true, "Output: %.3f (all sound IDs work)".format(level));
