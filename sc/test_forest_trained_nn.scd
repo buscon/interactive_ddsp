@@ -60,9 +60,12 @@ SEE ALSO:
 // Configuration
 // ============================================================================
 
-// Model path: relative to this file's directory (adjust if needed)
-var modelPath = PathName.thisDir.dirname ++ "/forest_trained.ts";
-// Alternative: absolute path on your system
+// Model path: relative to this script's location (sc/ subfolder)
+// Go up one level to find forest_trained.ts in the repo root
+var thisDir = thisProcess.nowExecutingPath.dirname;
+var modelPath = thisDir ++ "/../forest_trained.ts";
+
+// Alternative: absolute path on your system (EDIT THIS FOR YOUR SETUP!)
 // var modelPath = "/Users/yourname/Documents/Bamberg/interactive_ddsp/forest_trained.ts";
 
 var sr = 48000;           // Model sample rate
