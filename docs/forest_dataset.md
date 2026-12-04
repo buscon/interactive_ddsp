@@ -1,0 +1,98 @@
+# Sensing the Forest — Foliage Wind Candidate Dataset Curation (Task 1)
+
+> **Status: `UNVERIFIED_UNHEARD` — Curation only (no training performed).**  
+> No human or automated listening was performed during curation. Candidate recordings and 10-second excerpt boundaries were selected strictly from metadata (date > 2025-02-28, summer full-canopy months, daytime/evening solar slots, DEFLATE compression entropy) and objective DSP metrics (RMS, 0.5 s envelope modulation std, 200–2500 Hz spectral ratio, non-clipping). **User audition is required before any model training.**
+
+---
+
+## 1. Source Provenance & Record-Level License Audit
+
+The upstream audio comes from the AHRC-funded **Sensing the Forest** project (grant `AH/X011585/2`, Alice Holt Lodge Pond woodland, Surrey, UK; solar-powered DIY Raspberry Pi audio streamer designed by Luigi Marino; user `sensingtheforest`).
+
+| Source | Record ID / DOI | URL | Declared License | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| **Freesound Pack 42937** | Pack `42937` | `https://freesound.org/people/sensingtheforest/packs/42937/` | `Creative Commons 0` (per-sound in pack README) | Direct bulk/original download requires Freesound login; authentication was **not** bypassed. |
+| **Zenodo Part 1/2** | `18909809` (`10.5281/zenodo.18909809`) | `https://zenodo.org/records/18909809` | **`cc-zero`** (`CC0 1.0`) | Aug 2024 – Mar 2025; includes pre-Feb-28-2025 MEMS microphone recordings. Not used. |
+| **Zenodo Part 2/2** *(used)* | `18911328` (`10.5281/zenodo.18911328`) | `https://zenodo.org/records/18911328` | **`cc-by-4.0`** (Zenodo record metadata) vs **`Creative Commons 0`** (in `README.txt` and internal `_readme_and_license.txt`) | 742 WAVs, all dated `2025-03-22` to `2025-08-26` (100% post-Feb-28-2025 **RØDE LavalierGO + RØDE AI-Micro** hardware). |
+
+### License Discrepancy Note
+Zenodo Part 1 (`18909809`) declares `cc-zero`, whereas Zenodo Part 2 (`18911328`) declares **`cc-by-4.0`** in its Zenodo record metadata even though both its top-level `README.txt` (`md5:3e17209751cb59dbf10d2cadd78f00bb`) and its internal `_readme_and_license.txt` (`crc32:ec12ae92`, `sha256:53f96e9f3a6229c2a5d299fcc1aa29948be526ce19ebf4aa2ab9a37f1fb8be5e`) explicitly list every individual sound under `Creative Commons 0` (`http://creativecommons.org/publicdomain/zero/1.0/`). To comply cleanly under both declarations, this dataset retains full attribution to *Sensing the Forest* (AHRC `AH/X011585/2`, Luigi Marino / `sensingtheforest`, `10.5281/zenodo.18911328`) and records both licenses per file in the manifest.
+
+---
+
+## 2. Verified HTTP 206 Range Extraction & Storage Budget
+
+- Archive: `42937__sensingtheforest__natural-soundscape-dataset-part-2.zip` (`20,698,813,016` bytes / ~19.74 GB, Zenodo checksum `md5:01feafa071d8dd2e5f1a60df362c6cc3`).
+- `scripts/forest/curate_forest.py` reads the ZIP64 Central Directory (~158 KB) and extracts only the 6 selected WAV members via strict **`HTTP 206 Partial Content`** byte ranges, **immediately aborting if the server returns `HTTP 200`**.
+- Every extracted member is verified against its ZIP local header, Central Directory uncompressed size (`52,920,044` bytes), and CRC-32 before computing `original_sha256`.
+- **Total downloaded**: `191,665,173` bytes (**`182.79 MB`**) under a `200 MB` total cap (`40 MB` per-file cap).
+- **Local storage (outside git)**: `/tmp/opencode/forest-ddsp-data/` (`raw/*.wav`, `part2_internal_readme.txt`, `forest_manifest.json`). No binary files are committed to git.
+
+---
+
+## 3. Curated Recordings & Leak-Free Split
+
+All 6 recordings are strictly after `2025-02-28` (same **RØDE LavalierGO + RØDE AI-Micro** rig), `44,100 Hz`, 2-channel stereo, 16-bit PCM, `300.0 s` duration, `52,920,044` bytes uncompressed.
+
+Splits (**4 `train` / 1 `val` / 1 `test`**) are assigned at the **original-recording level** (and distinct calendar dates) **before** creating any 10-second excerpt windows. Zero recording IDs, calendar dates, or `original_sha256` hashes overlap across splits.
+
+| Split | Freesound ID | Date / Time | Freesound URL | Per-File / Record License | CRC-32 | `original_sha256` | Selected 10 s Excerpts (`[start_s, end_s)`) | Status |
+| :--- | :---: | :---: | :--- | :--- | :---: | :--- | :--- | :---: |
+| `train` | `822797` | `2025-06-04 20:23` | `https://freesound.org/s/822797/` | CC0 / Zenodo CC-BY-4.0 | `449d17fe` | `2baa75c843975ca7dab5216cb8631fa6645ef2c5b744e314655eee9ab739a703` | `[0,10), [30,40), [60,70), [110,120), [240,250), [260,270)` | `UNVERIFIED_UNHEARD` |
+| `train` | `822812` | `2025-06-07 20:25` | `https://freesound.org/s/822812/` | CC0 / Zenodo CC-BY-4.0 | `ac12fe34` | `ea6a58b0ed65bdf790e54bd942d6b26d7153c03d3f1a4dedf86b6cd03f82e6e6` | `[40,50), [150,160), [200,210), [220,230), [240,250), [260,270)` | `UNVERIFIED_UNHEARD` |
+| `val` | `822960` | `2025-07-02 13:07` | `https://freesound.org/s/822960/` | CC0 / Zenodo CC-BY-4.0 | `0f17d1b8` | `2a0cfcc42e244ba4fc74a2a4ebb4bc41b44b9bd5caa5026f54c24613af95d71d` | `[10,20), [110,120), [120,130), [270,280), [280,290), [290,300)` | `UNVERIFIED_UNHEARD` |
+| `train` | `830641` | `2025-07-31 20:04` | `https://freesound.org/s/830641/` | CC0 / Zenodo CC-BY-4.0 | `a02ac1ff` | `50d532359563abceec6edb716a67e8e6308e277ef0e696bfa0dac5300de9c1ba` | `[10,20), [50,60), [80,90), [110,120), [120,130), [180,190)` | `UNVERIFIED_UNHEARD` |
+| `train` | `830645` | `2025-08-01 13:09` | `https://freesound.org/s/830645/` | CC0 / Zenodo CC-BY-4.0 | `49e93501` | `148a8b8f65799ea0468f294f2056b8177544edad60f1d1af0205bf8b2cd74d95` | `[20,30), [80,90), [160,170), [170,180), [200,210), [270,280)` | `UNVERIFIED_UNHEARD` |
+| `test` | `830737` | `2025-08-19 20:16` | `https://freesound.org/s/830737/` | CC0 / Zenodo CC-BY-4.0 | `b6b186a9` | `28da3539f420a1e36a4528cebbfc9645669f023b2bf75e930bf32fba32f3e0cc` | `[50,60), [70,80), [170,180), [180,190), [200,210), [230,240)` | `UNVERIFIED_UNHEARD` |
+
+---
+
+## 4. Priority User Audition Checklist (`UNVERIFIED_UNHEARD`)
+
+Please listen to these 6 specific 10-second excerpts first to verify whether they contain genuine foliage wind/gusts (vs. rain, birdsong, aircraft, or mic capsule wind-rumble):
+
+| Priority | Split | File (`/tmp/opencode/forest-ddsp-data/raw/...`) | Excerpt | RMS (dBFS) | 0.5 s Env Mod Std (dB) | 200–2500 Hz Ratio | Objective Pre-Screen Note |
+| :---: | :---: | :--- | :---: | :---: | :---: | :---: | :--- |
+| 1 | `train` | `822812__sensingtheforest__2025-06-07_2025.wav` | `220–230 s` | `-46.80` | `5.710` | `0.4241` | Strongest mid-band + envelope swell candidate (also check `260–270 s`, ratio `0.5966`). |
+| 2 | `val` | `822960__sensingtheforest__2025-07-02_1307.wav` | `110–120 s` | `-51.57` | `3.175` | `0.3711` | Moderate mid-band + swell candidate. |
+| 3 | `train` | `822797__sensingtheforest__2025-06-04_2023.wav` | `0–10 s` *(and `60–70 s`)* | `-56.44` (`-52.49`) | `2.612` (`1.832`) | `0.0551` (`0.4234`) | Quiet; `60–70 s` has much higher mid-band ratio than `0–10 s`. |
+| 4 | `train` | `830645__sensingtheforest__2025-08-01_1309.wav` | `160–170 s` | `-49.29` | `2.331` | `0.0390` | Low mid-band ratio — check if mostly low-frequency rumble/ambient. |
+| 5 | `test` | `830737__sensingtheforest__2025-08-19_2016.wav` | `170–180 s` | `-50.73` | `3.063` | `0.0363` | Low mid-band ratio — check for wind rumble vs foliage rustle. |
+| 6 | `train` | `830641__sensingtheforest__2025-07-31_2004.wav` | `80–90 s` | `-39.75` | `3.531` | `0.0074` | **>99% energy below 200 Hz** — likely mic wind-buffeting or aircraft/road rumble; verify before keeping! |
+
+Example audition command (plays 10 s with +25 dB monitoring boost):
+```bash
+ffplay -nodisp -autoexit -ss 220 -t 10 -af "volume=25dB" \
+  /tmp/opencode/forest-ddsp-data/raw/822812__sensingtheforest__2025-06-07_2025.wav
+```
+
+---
+
+## 5. Reproducible Commands & Verification
+
+```bash
+# 1. Offline unit self-test (HTTP 200 abort, byte cap, license/date filter, overlap check)
+python3 scripts/forest/curate_forest.py --self-test
+
+# 2. Reproduce capped HTTP 206 curation into /tmp/opencode/forest-ddsp-data (outside git)
+python3 scripts/forest/curate_forest.py \
+  --out-dir /tmp/opencode/forest-ddsp-data \
+  --n-recordings 6 \
+  --max-total-mb 200 \
+  --max-file-mb 40 \
+  --window-s 10.0 \
+  --excerpts-per-recording 6
+
+# 3. Independently verify manifest invariants and on-disk SHA-256 checksums
+python3 scripts/forest/curate_forest.py \
+  --verify-manifest /tmp/opencode/forest-ddsp-data/forest_manifest.json
+```
+
+---
+
+## 6. Known Limitations & Downstream Notes
+
+1. **Unheard / unverified audio**: None of the recordings have been auditioned; do not train until the user listens to the audition queue and prunes any rain, heavy birdsong, aircraft, or capsule wind-rumble recordings (especially `830641`).
+2. **Sample rate mismatch (`44.1 kHz` vs `48 kHz`)**: All Sensing the Forest Part 2 WAVs are `44,100 Hz` stereo 16-bit PCM. Downstream `48 kHz` mono DDSP training will require explicit resampling (`44100 -> 48000 Hz`) and mono downmix.
+3. **Low recording level**: Measured excerpt RMS spans `-39.75` to `-58.69 dBFS` (0 clipped samples). Downstream preprocessing should apply consistent gain normalization / high-pass filtering (e.g., 60–100 Hz HPF if sub-200 Hz wind rumble dominates) after user audition.
+4. **Freesound authentication**: Individual Freesound original WAV downloads require login and were intentionally not used; Zenodo Part 2 (`18911328`) HTTP 206 byte-range extraction was used instead without downloading the full 19.74 GB archive.
