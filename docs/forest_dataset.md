@@ -15,18 +15,29 @@ The upstream audio comes from the AHRC-funded **Sensing the Forest** project (gr
 | **Zenodo Part 1/2** | `18909809` (`10.5281/zenodo.18909809`) | `https://zenodo.org/records/18909809` | **`cc-zero`** (`CC0 1.0`) | Aug 2024 – Mar 2025; includes pre-Feb-28-2025 MEMS microphone recordings. Not used. |
 | **Zenodo Part 2/2** *(used)* | `18911328` (`10.5281/zenodo.18911328`) | `https://zenodo.org/records/18911328` | **`cc-by-4.0`** (Zenodo record metadata) vs **`Creative Commons 0`** (in `README.txt` and internal `_readme_and_license.txt`) | 742 WAVs, all dated `2025-03-22` to `2025-08-26` (100% post-Feb-28-2025 **RØDE LavalierGO + RØDE AI-Micro** hardware). |
 
-### License Discrepancy Note
-Zenodo Part 1 (`18909809`) declares `cc-zero`, whereas Zenodo Part 2 (`18911328`) declares **`cc-by-4.0`** in its Zenodo record metadata even though both its top-level `README.txt` (`md5:3e17209751cb59dbf10d2cadd78f00bb`) and its internal `_readme_and_license.txt` (`crc32:ec12ae92`, `sha256:53f96e9f3a6229c2a5d299fcc1aa29948be526ce19ebf4aa2ab9a37f1fb8be5e`) explicitly list every individual sound under `Creative Commons 0` (`http://creativecommons.org/publicdomain/zero/1.0/`). To comply cleanly under both declarations, this dataset retains full attribution to *Sensing the Forest* (AHRC `AH/X011585/2`, Luigi Marino / `sensingtheforest`, `10.5281/zenodo.18911328`) and records both licenses per file in the manifest.
+### Attribution & License Discrepancy Note
+
+**Zenodo Part 2/2 CC BY 4.0 Attribution (record `18911328`):**
+- **Title:** *Sensing the Forest - Natural Soundscape Dataset - Part 2/2*
+- **Creators:** Luigi Marino; Peter Batchelor (De Montfort University, ORCID `0000-0002-6530-2275`); Anna Xambó Sedó (Queen Mary University of London, ORCID `0000-0003-2333-6941`)
+- **Project:** *Sensing the Forest* (AHRC `AH/X011585/2`, Freesound user `sensingtheforest`)
+- **DOI:** [`10.5281/zenodo.18911328`](https://doi.org/10.5281/zenodo.18911328)
+- **Zenodo Record License:** CC BY 4.0 — <https://creativecommons.org/licenses/by/4.0/>
+
+**Per-File CC0 1.0 Evidence:**
+- Zenodo Part 1 (`18909809`, `10.5281/zenodo.18909809`) declares `cc-zero`, whereas Zenodo Part 2 (`18911328`) declares **`cc-by-4.0`** in its Zenodo record metadata even though both its top-level `README.txt` (`md5:3e17209751cb59dbf10d2cadd78f00bb`) and its internal `_readme_and_license.txt` (`crc32:ec12ae92`, `sha256:53f96e9f3a6229c2a5d299fcc1aa29948be526ce19ebf4aa2ab9a37f1fb8be5e`) explicitly list every individual sound under `Creative Commons 0` (<https://creativecommons.org/publicdomain/zero/1.0/>).
+- Full CC BY 4.0 attribution (creators, DOI, license link) is preserved alongside per-file CC0 1.0 evidence in both this document and the reviewed v2 manifest (`/tmp/opencode/forest-ddsp-data/forest_manifest_reviewed.json`).
 
 ---
 
 ## 2. Verified HTTP 206 Range Extraction & Storage Budget
 
 - Archive: `42937__sensingtheforest__natural-soundscape-dataset-part-2.zip` (`20,698,813,016` bytes / ~19.74 GB, Zenodo checksum `md5:01feafa071d8dd2e5f1a60df362c6cc3`).
-- `scripts/forest/curate_forest.py` reads the ZIP64 Central Directory (~158 KB) and extracts only the 6 selected WAV members via strict **`HTTP 206 Partial Content`** byte ranges, **immediately aborting if the server returns `HTTP 200`**.
-- Every extracted member is verified against its ZIP local header, Central Directory uncompressed size (`52,920,044` bytes), and CRC-32 before computing `original_sha256`.
-- **Total downloaded**: `191,665,173` bytes (**`182.79 MB`**) under a `200 MB` total cap (`40 MB` per-file cap).
-- **Local storage (outside git)**: `/tmp/opencode/forest-ddsp-data/` (`raw/*.wav`, `part2_internal_readme.txt`, `forest_manifest.json`). No binary files are committed to git.
+- `scripts/forest/curate_forest.py` reads the ZIP64 Central Directory (~158 KB) and extracts only the 6 selected WAV members via strict **`HTTP 206 Partial Content`** byte ranges, **immediately aborting on `HTTP 200`** and verifying exact `Content-Range: bytes <start>-<end>/<total_size>` on every range read.
+- Every extracted member is verified against its ZIP local file header signature, compression method, **embedded local-header filename**, bounded DEFLATE decompression (`max_uncompressed_bytes = 64 MB`, zip-bomb defense), exact uncompressed size (`52,920,044` bytes), and CRC-32 before computing `original_sha256`.
+- **Excerpt selection criteria (strict, no clipped fallback)**: `window_s = 10.0`, `min_rms_dbfs = -65.0`, `max_peak_dbfs = -0.5`, `clipped_samples == 0`. If fewer than `max_excerpts` qualifying windows exist, the script raises `RuntimeError` instead of falling back to clipped windows.
+- **Total downloaded**: `191,665,173` bytes (**`182.79 MB`**) under a `200 MB` cumulative cap (`40 MB` per-file cap).
+- **Local storage (outside git)**: `/tmp/opencode/forest-ddsp-data/` (`raw/*.wav`, `part2_internal_readme.txt`, original `forest_manifest.json` preserved untouched, and reviewed v2 `forest_manifest_reviewed.json` with full CC BY 4.0 attribution). No binary files are committed to git.
 
 ---
 
@@ -71,7 +82,9 @@ ffplay -nodisp -autoexit -ss 220 -t 10 -af "volume=25dB" \
 ## 5. Reproducible Commands & Verification
 
 ```bash
-# 1. Offline unit self-test (HTTP 200 abort, byte cap, license/date filter, overlap check)
+# 1. Offline unit self-test (9 checks: HTTP 200 abort, exact Content-Range, single-file &
+#    cumulative byte caps, local-header filename, zip-bomb bound, CRC-32 mismatch,
+#    clipped-window refusal, split/license/bounds/overlap manifest validation)
 python3 scripts/forest/curate_forest.py --self-test
 
 # 2. Reproduce capped HTTP 206 curation into /tmp/opencode/forest-ddsp-data (outside git)
@@ -81,11 +94,24 @@ python3 scripts/forest/curate_forest.py \
   --max-total-mb 200 \
   --max-file-mb 40 \
   --window-s 10.0 \
-  --excerpts-per-recording 6
+  --excerpts-per-recording 6 \
+  --min-rms-dbfs -65.0
 
-# 3. Independently verify manifest invariants and on-disk SHA-256 checksums
+# 3. Verify original v1 manifest (backward-compatible; warns on missing v2 attribution block)
 python3 scripts/forest/curate_forest.py \
   --verify-manifest /tmp/opencode/forest-ddsp-data/forest_manifest.json
+
+# 4. Emit reviewed v2 manifest from existing local WAVs (no download; preserves original)
+python3 scripts/forest/curate_forest.py \
+  --emit-reviewed-manifest /tmp/opencode/forest-ddsp-data/forest_manifest.json \
+  --reviewed-output /tmp/opencode/forest-ddsp-data/forest_manifest_reviewed.json
+
+# 5. Strictly verify reviewed v2 manifest (3 splits, split_summary consistency, excerpt bounds
+#    vs on-disk WAV duration, non-clipping, licenses/CC BY 4.0 attribution, CRC-32, SHA-256,
+#    and zero recording/date/hash overlap)
+python3 scripts/forest/curate_forest.py \
+  --verify-manifest /tmp/opencode/forest-ddsp-data/forest_manifest_reviewed.json \
+  --strict-attribution
 ```
 
 ---

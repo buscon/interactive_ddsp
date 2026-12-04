@@ -4,16 +4,22 @@ Auditable curation script for "Sensing the Forest" (Freesound pack 42937 /
 Zenodo record 18911328, Part 2/2) foliage-wind candidate recordings.
 
 Safety & provenance guarantees:
-- Strict HTTP 206 Partial Content enforcement for ZIP64 range reads; aborts
-  immediately if the server returns HTTP 200 (never downloads the full 20 GB ZIP).
-- Strict per-file and total compressed byte caps enforced before downloading.
-- Verifies ZIP local header, uncompressed size, and CRC-32 on every extracted member.
+- Strict HTTP 206 Partial Content enforcement for ZIP64 range reads:
+  - Aborts immediately if server returns HTTP 200 (never downloads the full 20 GB ZIP).
+  - Verifies exact `Content-Range: bytes <start>-<end>/<total_size>` on every range read.
+- Strict per-file compressed cap, cumulative total compressed cap, and bounded
+  decompression (`zlib.decompressobj` with `max_length`, defending against zip bombs).
+- Verifies ZIP local file header signature, compression method, embedded filename,
+  exact uncompressed size, and CRC-32 on every extracted member.
 - Computes SHA-256 of every original extracted WAV file.
 - Filters strictly to recordings after 2025-02-28 (RØDE LavalierGO + RØDE AI-Micro).
-- Audits both Zenodo record-level license metadata (cc-by-4.0 on 18911328 vs cc-zero
-  on 18909809) and per-file Freesound/README license (Creative Commons 0).
+- Preserves full Zenodo Part 2 CC BY 4.0 attribution (Luigi Marino, Peter Batchelor,
+  Anna Xambó Sedó; DOI 10.5281/zenodo.18911328; CC BY 4.0 URL) alongside per-file
+  Freesound/README CC0 1.0 evidence.
 - Splits strictly by original recording (and distinct calendar dates) into
-  train/val/test BEFORE excerpt windowing; verifies zero recording/hash overlap.
+  train/val/test BEFORE excerpt windowing; verifies zero recording/hash/date overlap.
+- Never falls back to clipped or below-threshold windows; raises RuntimeError if
+  insufficient clean excerpts exist.
 - Labels all excerpts `UNVERIFIED_UNHEARD` (objective DSP metrics only; never claims
   human listening verification) and produces a targeted user audition list.
 
@@ -30,6 +36,11 @@ Usage:
     # Independently verify an existing manifest against files on disk
     python3 scripts/forest/curate_forest.py \
         --verify-manifest /tmp/opencode/forest-ddsp-data/forest_manifest.json
+
+    # Build a reviewed v2 manifest from existing local WAVs (no network, preserves original)
+    python3 scripts/forest/curate_forest.py \
+        --emit-reviewed-manifest /tmp/opencode/forest-ddsp-data/forest_manifest.json \
+        --reviewed-output /tmp/opencode/forest-ddsp-data/forest_manifest_reviewed.json
 """
 import argparse
 import hashlib
@@ -39,6 +50,7 @@ import os
 import re
 import struct
 import sys
+import tempfile
 import urllib.request
 import wave
 import zlib
@@ -49,8 +61,29 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 
 ZENODO_PART1_ID = 18909809
+ZENODO_PART1_DOI = "10.5281/zenodo.18909809"
 ZENODO_PART2_ID = 18911328
 ZENODO_PART2_DOI = "10.5281/zenodo.18911328"
+ZENODO_PART2_DOI_URL = f"https://doi.org/{ZENODO_PART2_DOI}"
+ZENODO_PART2_TITLE = "Sensing the Forest - Natural Soundscape Dataset - Part 2/2"
+ZENODO_PART2_CREATORS = [
+    {"name": "Luigi Marino", "zenodo_name": "Marino, Luigi", "affiliation": None, "orcid": None},
+    {
+        "name": "Peter Batchelor",
+        "zenodo_name": "Batchelor, Peter",
+        "affiliation": "De Montfort University",
+        "orcid": "0000-0002-6530-2275",
+    },
+    {
+        "name": "Anna Xambó Sedó",
+        "zenodo_name": "Xambó Sedó, Anna",
+        "affiliation": "Queen Mary University of London",
+        "orcid": "0000-0003-2333-6941",
+    },
+]
+ZENODO_PART2_LICENSE_ID = "cc-by-4.0"
+ZENODO_PART2_LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/"
+CC0_LICENSE_URL = "https://creativecommons.org/publicdomain/zero/1.0/"
 ZENODO_PART2_ZIP_NAME = "42937__sensingtheforest__natural-soundscape-dataset-part-2.zip"
 ZENODO_PART2_ZIP_URL = (
     f"https://zenodo.org/api/records/{ZENODO_PART2_ID}/files/"
@@ -60,7 +93,9 @@ ZENODO_PART2_API_URL = f"https://zenodo.org/api/records/{ZENODO_PART2_ID}"
 FREESOUND_PACK_ID = 42937
 FREESOUND_PACK_URL = f"https://freesound.org/people/sensingtheforest/packs/{FREESOUND_PACK_ID}/"
 MIC_UPGRADE_CUTOFF = "2025-02-28"
-USER_AGENT = "interactive-ddsp-forest-curation/1.0"
+DEFAULT_MIN_RMS_DBFS = -65.0
+DEFAULT_MAX_PEAK_DBFS = -0.5
+USER_AGENT = "interactive-ddsp-forest-curation/1.1"
 
 WAV_NAME_RE = re.compile(
     r"^(?P<fs_id>\d+)__sensingtheforest__(?P<date>\d{4}-\d{2}-\d{2})_(?P<hhmm>\d{4})\.wav$"
@@ -71,8 +106,30 @@ class HttpRangeError(RuntimeError):
     """Raised when HTTP 206 range protocol, size caps, or ZIP integrity checks fail."""
 
 
+class ManifestValidationError(ValueError):
+    """Raised when manifest invariants, splits, bounds, licenses, or disk hashes fail."""
+
+
+def build_part2_attribution_block() -> Dict[str, Any]:
+    """Full CC BY 4.0 attribution for Zenodo Part 2 (18911328) + CC0 1.0 per-file evidence."""
+    return {
+        "title": ZENODO_PART2_TITLE,
+        "creators": ZENODO_PART2_CREATORS,
+        "creator_citation": "Luigi Marino, Peter Batchelor, Anna Xambó Sedó",
+        "project": "Sensing the Forest (AHRC AH/X011585/2)",
+        "doi": ZENODO_PART2_DOI,
+        "doi_url": ZENODO_PART2_DOI_URL,
+        "zenodo_record_url": f"https://zenodo.org/records/{ZENODO_PART2_ID}",
+        "zenodo_record_license_id": ZENODO_PART2_LICENSE_ID,
+        "zenodo_record_license_url": ZENODO_PART2_LICENSE_URL,
+        "per_file_freesound_license": "Creative Commons 0",
+        "per_file_freesound_license_url": CC0_LICENSE_URL,
+        "freesound_pack_url": FREESOUND_PACK_URL,
+    }
+
+
 class HttpRangeZipReader:
-    """Minimal ZIP64 reader over strict HTTP 206 byte-range requests."""
+    """Minimal ZIP64 reader over strict HTTP 206 byte-range requests with zip-bomb bounds."""
 
     def __init__(
         self,
@@ -80,6 +137,7 @@ class HttpRangeZipReader:
         total_size: int,
         max_total_bytes: int = 200 * 1024 * 1024,
         max_file_bytes: int = 40 * 1024 * 1024,
+        max_uncompressed_bytes: int = 64 * 1024 * 1024,
         timeout: int = 45,
         opener=None,
     ):
@@ -87,6 +145,7 @@ class HttpRangeZipReader:
         self.total_size = int(total_size)
         self.max_total_bytes = int(max_total_bytes)
         self.max_file_bytes = int(max_file_bytes)
+        self.max_uncompressed_bytes = int(max_uncompressed_bytes)
         self.timeout = int(timeout)
         self._opener = opener if opener is not None else urllib.request.urlopen
         self.bytes_downloaded = 0
@@ -123,6 +182,16 @@ class HttpRangeZipReader:
                 raise HttpRangeError(
                     f"ABORT: server returned HTTP {status} instead of 206 Partial Content"
                 )
+
+            # Verify exact Content-Range: bytes <start>-<end>/<total_size>
+            headers = getattr(resp, "headers", None)
+            content_range = headers.get("Content-Range") if headers is not None else None
+            expected_cr = f"bytes {start}-{end}/{self.total_size}"
+            if content_range is None or content_range.strip() != expected_cr:
+                raise HttpRangeError(
+                    f"ABORT: Content-Range mismatch: got {content_range!r}, expected {expected_cr!r}"
+                )
+
             data = resp.read(expected_len + 1)
             if len(data) != expected_len:
                 raise HttpRangeError(
@@ -224,16 +293,40 @@ class HttpRangeZipReader:
             pos += 46 + fname_len + extra_len + cmt_len
         return entries
 
+    def _bounded_inflate(self, comp: bytes, expected_usize: int, name: str) -> bytes:
+        """Bounded DEFLATE decompression defending against zip bombs / forged usize."""
+        limit = min(self.max_uncompressed_bytes, expected_usize)
+        decomp = zlib.decompressobj(-zlib.MAX_WBITS)
+        # Decompress at most (limit + 1) bytes so oversized streams are caught without OOM
+        raw = decomp.decompress(comp, limit + 1)
+        if len(raw) > limit or len(decomp.unconsumed_tail) > 0:
+            raise HttpRangeError(
+                f"Zip-bomb/size guard triggered for {name}: decompressed output exceeded "
+                f"bound ({limit} bytes)"
+            )
+        tail = decomp.flush(limit + 1 - len(raw))
+        if len(raw) + len(tail) > limit or not decomp.eof:
+            raise HttpRangeError(
+                f"Zip-bomb/truncation guard triggered for {name}: stream exceeded bound or did not reach EOF"
+            )
+        return raw + tail
+
     def extract_member(self, entry: Dict[str, Any]) -> Tuple[bytes, Dict[str, Any]]:
         lho = int(entry["local_header_offset"])
         csize = int(entry["compressed_size"])
         usize = int(entry["uncompressed_size"])
         method = int(entry["method"])
         expected_crc = str(entry["crc32"]).lower()
+        expected_name = str(entry["name"])
 
         if csize > self.max_file_bytes:
             raise HttpRangeError(
-                f"Member {entry['name']} compressed_size={csize} exceeds cap {self.max_file_bytes}"
+                f"Member {expected_name} compressed_size={csize} exceeds cap {self.max_file_bytes}"
+            )
+        if usize > self.max_uncompressed_bytes:
+            raise HttpRangeError(
+                f"Member {expected_name} uncompressed_size={usize} exceeds cap "
+                f"{self.max_uncompressed_bytes}"
             )
 
         lh = self.fetch_range(lho, lho + 29)
@@ -241,10 +334,20 @@ class HttpRangeZipReader:
             "<4sHHHHHIIIHH", lh
         )
         if sig != b"PK\x03\x04":
-            raise HttpRangeError(f"Invalid local file header signature for {entry['name']}")
+            raise HttpRangeError(f"Invalid local file header signature for {expected_name}")
         if lh_method != method:
             raise HttpRangeError(
-                f"Compression method mismatch for {entry['name']}: CD={method} LH={lh_method}"
+                f"Compression method mismatch for {expected_name}: CD={method} LH={lh_method}"
+            )
+        if fn_len <= 0 or fn_len > 4096:
+            raise HttpRangeError(f"Invalid local header filename length {fn_len} for {expected_name}")
+
+        # Verify embedded filename in local file header matches Central Directory entry name
+        lh_fname_bytes = self.fetch_range(lho + 30, lho + 30 + fn_len - 1)
+        lh_fname = lh_fname_bytes.decode("utf-8", errors="replace")
+        if lh_fname != expected_name:
+            raise HttpRangeError(
+                f"Local header filename mismatch: LH={lh_fname!r}, CD={expected_name!r}"
             )
 
         data_start = lho + 30 + fn_len + ex_len
@@ -254,22 +357,25 @@ class HttpRangeZipReader:
         if method == 0:
             raw = comp
         elif method == 8:
-            raw = zlib.decompress(comp, -zlib.MAX_WBITS)
+            raw = self._bounded_inflate(comp, usize, expected_name)
         else:
-            raise HttpRangeError(f"Unsupported ZIP compression method {method} for {entry['name']}")
+            raise HttpRangeError(
+                f"Unsupported ZIP compression method {method} for {expected_name}"
+            )
 
         if len(raw) != usize:
             raise HttpRangeError(
-                f"Uncompressed size mismatch for {entry['name']}: got {len(raw)}, expected {usize}"
+                f"Uncompressed size mismatch for {expected_name}: got {len(raw)}, expected {usize}"
             )
         actual_crc = f"{zlib.crc32(raw) & 0xFFFFFFFF:08x}"
         if actual_crc != expected_crc:
             raise HttpRangeError(
-                f"CRC-32 mismatch for {entry['name']}: got {actual_crc}, expected {expected_crc}"
+                f"CRC-32 mismatch for {expected_name}: got {actual_crc}, expected {expected_crc}"
             )
 
         range_info = {
             "local_header_offset": lho,
+            "local_header_filename_verified": lh_fname,
             "data_range_bytes": [data_start, data_end],
             "compressed_size": csize,
             "uncompressed_size": usize,
@@ -313,12 +419,6 @@ def select_candidates(
     """
     Deterministically select post-2025-02-28 CC0 candidate recordings likely to
     contain daytime/evening summer foliage wind/gusts (heuristic, UNVERIFIED_UNHEARD).
-
-    Enforces:
-    - date > 2025-02-28 (RØDE LavalierGO + RØDE AI-Micro hardware)
-    - Verified per-file license == 'Creative Commons 0' in README
-    - Distinct calendar dates across selected recordings (no same-day leakage)
-    - Balanced spread across preferred summer months when available
     """
     pool: List[Dict[str, Any]] = []
     for e in entries:
@@ -364,7 +464,6 @@ def select_candidates(
             f"Candidate pool too small ({len(pool)} < {n_recordings}); check filters."
         )
 
-    # Sort deterministically by closeness to target ratio 0.605, then date, then freesound_id
     target_ratio = 0.5 * (min_ratio + max_ratio)
     by_month: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
     for item in pool:
@@ -374,7 +473,6 @@ def select_candidates(
             key=lambda x: (abs(x["compression_ratio"] - target_ratio), x["date"], x["freesound_id"])
         )
 
-    # Round-robin across preferred months, enforcing distinct calendar dates
     selected: List[Dict[str, Any]] = []
     used_dates = set()
     used_ids = set()
@@ -399,7 +497,6 @@ def select_candidates(
         raise RuntimeError(
             f"Could not select {n_recordings} distinct-date candidates (got {len(selected)})."
         )
-    # Sort chronologically so split assignment is completely deterministic
     selected.sort(key=lambda x: (x["date"], x["hhmm"], x["freesound_id"]))
     return selected
 
@@ -409,18 +506,11 @@ def assign_recording_splits(
     n_val: int = 1,
     n_test: int = 1,
 ) -> Dict[str, str]:
-    """
-    Assign splits strictly at the original-recording level BEFORE windowing.
-    With 6 chronological recordings [0..5]:
-      - test: index 5 (latest date, held-out future recording)
-      - val : index 2 (middle date)
-      - train: remaining indices
-    """
+    """Assign splits strictly at the original-recording level BEFORE windowing."""
     n = len(recordings)
     if n < (1 + n_val + n_test):
         raise ValueError(f"Need at least {1 + n_val + n_test} recordings for train/val/test, got {n}")
     if n_val != 1 or n_test != 1:
-        # Generic deterministic tail assignment
         split_map: Dict[str, str] = {}
         for i, rec in enumerate(recordings):
             if i >= n - n_test:
@@ -448,10 +538,16 @@ def analyze_wav_excerpts(
     wav_path: str,
     window_s: float = 10.0,
     max_excerpts: int = 6,
+    min_rms_dbfs: float = DEFAULT_MIN_RMS_DBFS,
+    max_peak_dbfs: float = DEFAULT_MAX_PEAK_DBFS,
 ) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
     """
-    Compute objective DSP metrics on non-overlapping 10-second windows of a WAV file.
-    Does NOT claim human listening; marks all excerpts `UNVERIFIED_UNHEARD`.
+    Compute objective DSP metrics on non-overlapping windows of a WAV file.
+
+    Strictly refuses clipped windows (`clipped_samples > 0` or `peak_dbfs >= max_peak_dbfs`)
+    and windows below `min_rms_dbfs`. Never silently falls back to clipped windows;
+    raises RuntimeError if fewer than `max_excerpts` qualifying windows exist.
+    Marks all excerpts `UNVERIFIED_UNHEARD`.
     """
     with wave.open(wav_path, "rb") as wf:
         n_channels = wf.getnchannels()
@@ -473,7 +569,7 @@ def analyze_wav_excerpts(
     duration_s = n_frames / float(sr)
     win_samples = int(round(window_s * sr))
     n_windows = n_frames // win_samples
-    sub_samples = max(1, int(round(0.5 * sr)))  # 0.5 s sub-frames for envelope swell std
+    sub_samples = max(1, int(round(0.5 * sr)))
 
     candidates: List[Dict[str, Any]] = []
     for w_idx in range(n_windows):
@@ -487,7 +583,6 @@ def analyze_wav_excerpts(
         peak_db = 20.0 * math.log10(max(peak, 1e-9))
         clipped = int(np.sum(np.abs(seg) >= 0.999))
 
-        # 0.5-second RMS envelope modulation std (dB) -> objective gust/swell proxy
         n_sub = len(seg) // sub_samples
         sub_rms = np.sqrt(
             np.mean(seg[: n_sub * sub_samples].reshape(n_sub, sub_samples) ** 2, axis=1) + 1e-12
@@ -495,7 +590,6 @@ def analyze_wav_excerpts(
         sub_db = 20.0 * np.log10(np.maximum(sub_rms, 1e-9))
         env_mod_std_db = float(np.std(sub_db))
 
-        # Spectral energy ratio in 200-2500 Hz (broadband foliage rustle band)
         spec = np.abs(np.fft.rfft(seg * np.hanning(len(seg)))) ** 2
         freqs = np.fft.rfftfreq(len(seg), d=1.0 / sr)
         total_pow = float(np.sum(spec) + 1e-12)
@@ -517,14 +611,23 @@ def analyze_wav_excerpts(
             }
         )
 
-    # Filter out clipped or near-silent windows; rank by envelope swell std (objective)
+    # Hard filter: never admit clipped or below-threshold windows
     clean = [
         c
         for c in candidates
-        if c["clipped_samples"] == 0 and c["peak_dbfs"] < -0.5 and c["rms_dbfs"] > -55.0
+        if c["clipped_samples"] == 0
+        and c["peak_dbfs"] < max_peak_dbfs
+        and c["rms_dbfs"] >= min_rms_dbfs
     ]
+    if len(clean) < max_excerpts:
+        raise RuntimeError(
+            f"Insufficient qualifying non-clipped excerpts in {wav_path}: "
+            f"found {len(clean)} < required {max_excerpts} "
+            f"(min_rms_dbfs={min_rms_dbfs}, max_peak_dbfs={max_peak_dbfs})"
+        )
+
     ranked = sorted(
-        clean if len(clean) >= max_excerpts else candidates,
+        clean,
         key=lambda c: (-c["env_mod_std_db"], -c["band_200_2500_ratio"], c["window_index"]),
     )
     chosen = sorted(ranked[:max_excerpts], key=lambda c: c["start_s"])
@@ -536,73 +639,252 @@ def analyze_wav_excerpts(
         "num_frames": n_frames,
         "duration_s": round(duration_s, 3),
         "total_non_overlapping_windows": n_windows,
+        "selection_criteria": {
+            "window_s": window_s,
+            "min_rms_dbfs": min_rms_dbfs,
+            "max_peak_dbfs": max_peak_dbfs,
+            "require_zero_clipped_samples": True,
+        },
     }
     return audio_meta, chosen
 
 
-def validate_manifest_invariants(manifest: Dict[str, Any], check_disk: bool = True) -> None:
-    """Verify leak-free splits, non-overlapping excerpts, licenses, and disk SHA-256."""
+def validate_manifest_invariants(
+    manifest: Dict[str, Any],
+    check_disk: bool = True,
+    strict_attribution: bool = False,
+) -> List[str]:
+    """
+    Verify leak-free 3-way splits, split_summary consistency, excerpt bounds vs WAV
+    duration, clipping/audition invariants, licenses/attribution, and disk hashes/CRC-32.
+
+    Returns a list of non-fatal compatibility warnings (e.g., v1 manifest missing v2
+    attribution block when strict_attribution=False). Raises ManifestValidationError
+    on any invariant violation.
+    """
+    warnings_out: List[str] = []
     recs = manifest.get("recordings", [])
     if not recs:
-        raise AssertionError("Manifest contains zero recordings")
+        raise ManifestValidationError("Manifest contains zero recordings")
+
+    # Attribution completeness check (strict for v2 or --strict-attribution)
+    sources = manifest.get("sources", {})
+    attr = sources.get("zenodo_part2_attribution")
+    if attr is None:
+        msg = (
+            "Manifest is missing sources.zenodo_part2_attribution (v1 schema); "
+            "emit a reviewed v2 manifest for full CC BY 4.0 creator/DOI/license-URL metadata."
+        )
+        if strict_attribution or manifest.get("schema_version") == "forest_curation_v2":
+            raise ManifestValidationError(msg)
+        warnings_out.append(msg)
+    else:
+        names = {c.get("name") for c in attr.get("creators", [])}
+        required_creators = {"Luigi Marino", "Peter Batchelor", "Anna Xambó Sedó"}
+        if not required_creators.issubset(names):
+            raise ManifestValidationError(
+                f"Incomplete Part 2 creators in attribution: got {sorted(names)}"
+            )
+        if attr.get("doi") != ZENODO_PART2_DOI or not attr.get("zenodo_record_license_url"):
+            raise ManifestValidationError("Incomplete DOI or CC BY 4.0 license URL in attribution")
 
     split_ids: Dict[str, set] = defaultdict(set)
     split_hashes: Dict[str, set] = defaultdict(set)
     split_dates: Dict[str, set] = defaultdict(set)
 
     for rec in recs:
-        split = rec["split"]
+        split = rec.get("split")
         if split not in ("train", "val", "test"):
-            raise AssertionError(f"Invalid split: {split}")
-        if rec["date"] <= MIC_UPGRADE_CUTOFF:
-            raise AssertionError(f"Recording {rec['freesound_id']} not after {MIC_UPGRADE_CUTOFF}")
-        if rec["freesound_license"] != "Creative Commons 0":
-            raise AssertionError(f"Non-CC0 per-file license: {rec['freesound_license']}")
+            raise ManifestValidationError(f"Invalid split: {split!r}")
+        if rec.get("date", "") <= MIC_UPGRADE_CUTOFF:
+            raise ManifestValidationError(
+                f"Recording {rec.get('freesound_id')} date {rec.get('date')!r} not after {MIC_UPGRADE_CUTOFF}"
+            )
+        if rec.get("freesound_license") != "Creative Commons 0":
+            raise ManifestValidationError(
+                f"Non-CC0 per-file license on {rec.get('freesound_id')}: {rec.get('freesound_license')!r}"
+            )
+        z_lic = rec.get("zenodo_record_license")
+        if z_lic not in ("cc-by-4.0", "cc-zero"):
+            raise ManifestValidationError(
+                f"Unexpected zenodo_record_license on {rec.get('freesound_id')}: {z_lic!r}"
+            )
 
-        split_ids[split].add(rec["freesound_id"])
+        fs_id = rec["freesound_id"]
+        split_ids[split].add(fs_id)
         split_hashes[split].add(rec["original_sha256"])
         split_dates[split].add(rec["date"])
 
-        # Check non-overlapping excerpt boundaries and UNVERIFIED_UNHEARD tagging
-        prev_end = -1.0
-        for ex in rec["excerpts"]:
-            if ex["start_s"] < prev_end:
-                raise AssertionError(
-                    f"Overlapping excerpt in {rec['freesound_id']}: {ex['start_s']} < {prev_end}"
-                )
-            if ex["end_s"] <= ex["start_s"]:
-                raise AssertionError(f"Invalid excerpt duration in {rec['freesound_id']}")
-            if ex.get("audition_status") != "UNVERIFIED_UNHEARD":
-                raise AssertionError(
-                    f"Expected UNVERIFIED_UNHEARD status, got {ex.get('audition_status')}"
-                )
-            prev_end = ex["end_s"]
+        # Duration & disk integrity
+        declared_dur = None
+        if "audio_metadata" in rec and "duration_s" in rec["audio_metadata"]:
+            declared_dur = float(rec["audio_metadata"]["duration_s"])
 
+        disk_dur = None
         if check_disk:
             local_path = rec["local_path"]
             if not os.path.exists(local_path):
-                raise AssertionError(f"Missing audio file on disk: {local_path}")
+                raise ManifestValidationError(f"Missing audio file on disk: {local_path}")
             actual_size = os.path.getsize(local_path)
             if actual_size != rec["uncompressed_size"]:
-                raise AssertionError(
+                raise ManifestValidationError(
                     f"Size mismatch for {local_path}: {actual_size} != {rec['uncompressed_size']}"
                 )
             h = hashlib.sha256()
+            crc_val = 0
             with open(local_path, "rb") as f:
                 for chunk in iter(lambda: f.read(1024 * 1024), b""):
                     h.update(chunk)
+                    crc_val = zlib.crc32(chunk, crc_val)
             if h.hexdigest() != rec["original_sha256"]:
-                raise AssertionError(
+                raise ManifestValidationError(
                     f"SHA-256 mismatch for {local_path}: {h.hexdigest()} != {rec['original_sha256']}"
                 )
+            if "crc32" in rec:
+                actual_crc = f"{crc_val & 0xFFFFFFFF:08x}"
+                if actual_crc != str(rec["crc32"]).lower():
+                    raise ManifestValidationError(
+                        f"CRC-32 mismatch for {local_path}: {actual_crc} != {rec['crc32']}"
+                    )
+            with wave.open(local_path, "rb") as wf:
+                disk_dur = wf.getnframes() / float(wf.getframerate())
+            if declared_dur is not None and abs(disk_dur - declared_dur) > 0.01:
+                raise ManifestValidationError(
+                    f"WAV duration mismatch for {local_path}: disk={disk_dur:.3f}s vs manifest={declared_dur:.3f}s"
+                )
 
+        effective_dur = disk_dur if disk_dur is not None else declared_dur
+
+        # Check non-overlapping excerpt boundaries, bounds vs duration, non-clipping, audition status
+        excerpts = rec.get("excerpts", [])
+        if not excerpts:
+            raise ManifestValidationError(f"Recording {fs_id} has zero excerpts")
+        prev_end = 0.0
+        for ex in excerpts:
+            start_s = float(ex["start_s"])
+            end_s = float(ex["end_s"])
+            if start_s < 0.0 or end_s <= start_s:
+                raise ManifestValidationError(
+                    f"Invalid excerpt interval [{start_s}, {end_s}) in {fs_id}"
+                )
+            if start_s < prev_end:
+                raise ManifestValidationError(
+                    f"Overlapping excerpt in {fs_id}: {start_s} < {prev_end}"
+                )
+            if effective_dur is not None and end_s > effective_dur + 1e-6:
+                raise ManifestValidationError(
+                    f"Excerpt end_s={end_s} exceeds WAV duration {effective_dur:.3f}s in {fs_id}"
+                )
+            if ex.get("clipped_samples", 0) != 0:
+                raise ManifestValidationError(
+                    f"Clipped excerpt admitted in {fs_id}: clipped_samples={ex.get('clipped_samples')}"
+                )
+            if "peak_dbfs" in ex and float(ex["peak_dbfs"]) >= DEFAULT_MAX_PEAK_DBFS:
+                raise ManifestValidationError(
+                    f"Near-clipped excerpt admitted in {fs_id}: peak_dbfs={ex['peak_dbfs']}"
+                )
+            if ex.get("audition_status") != "UNVERIFIED_UNHEARD":
+                raise ManifestValidationError(
+                    f"Expected UNVERIFIED_UNHEARD status in {fs_id}, got {ex.get('audition_status')!r}"
+                )
+            prev_end = end_s
+
+    # Ensure all three splits (train, val, test) are present and non-empty
+    for req_split in ("train", "val", "test"):
+        if not split_ids[req_split]:
+            raise ManifestValidationError(f"Missing or empty required split: {req_split!r}")
+
+    # Ensure split_summary (if present) exactly matches actual recording splits
+    if "split_summary" in manifest:
+        summary = manifest["split_summary"]
+        if set(summary.keys()) != {"train", "val", "test"}:
+            raise ManifestValidationError(
+                f"split_summary keys mismatch: got {sorted(summary.keys())}"
+            )
+        for sp in ("train", "val", "test"):
+            if set(summary[sp]) != split_ids[sp] or len(summary[sp]) != len(split_ids[sp]):
+                raise ManifestValidationError(
+                    f"split_summary[{sp!r}] mismatch: summary={summary[sp]} vs actual={sorted(split_ids[sp])}"
+                )
+
+    # Disjointness across all split pairs
     for s1, s2 in (("train", "val"), ("train", "test"), ("val", "test")):
         if split_ids[s1] & split_ids[s2]:
-            raise AssertionError(f"Recording ID overlap between {s1} and {s2}")
+            raise ManifestValidationError(f"Recording ID overlap between {s1} and {s2}")
         if split_hashes[s1] & split_hashes[s2]:
-            raise AssertionError(f"SHA-256 overlap between {s1} and {s2}")
+            raise ManifestValidationError(f"SHA-256 overlap between {s1} and {s2}")
         if split_dates[s1] & split_dates[s2]:
-            raise AssertionError(f"Calendar date overlap between {s1} and {s2}")
+            raise ManifestValidationError(f"Calendar date overlap between {s1} and {s2}")
+
+    return warnings_out
+
+
+def emit_reviewed_manifest(source_manifest_path: str, output_manifest_path: str) -> str:
+    """
+    Create an explicit reviewed v2 manifest from an existing manifest + local WAVs
+    without overwriting the original manifest and without downloading anything.
+    """
+    if os.path.abspath(source_manifest_path) == os.path.abspath(output_manifest_path):
+        raise ValueError("Refusing to overwrite original manifest in place; choose a distinct path")
+
+    with open(source_manifest_path) as f:
+        src = json.load(f)
+
+    # Validate original manifest on disk first
+    validate_manifest_invariants(src, check_disk=True, strict_attribution=False)
+
+    reviewed = json.loads(json.dumps(src))
+    reviewed["schema_version"] = "forest_curation_v2"
+    reviewed["reviewed_from_manifest"] = os.path.abspath(source_manifest_path)
+    reviewed["generated_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    reviewed["sources"]["zenodo_part2_attribution"] = build_part2_attribution_block()
+    reviewed["sources"]["zenodo_part2_license_url"] = ZENODO_PART2_LICENSE_URL
+    reviewed["sources"]["freesound_cc0_license_url"] = CC0_LICENSE_URL
+    reviewed["selection_criteria"] = {
+        "window_s": 10.0,
+        "min_rms_dbfs": DEFAULT_MIN_RMS_DBFS,
+        "max_peak_dbfs": DEFAULT_MAX_PEAK_DBFS,
+        "require_zero_clipped_samples": True,
+        "fallback_to_clipped_disabled": True,
+    }
+
+    # Re-run strict excerpt analysis on existing local WAVs (no downloads)
+    new_audition_queue = []
+    for rec in reviewed["recordings"]:
+        audio_meta, excerpts = analyze_wav_excerpts(
+            rec["local_path"],
+            window_s=10.0,
+            max_excerpts=len(rec["excerpts"]),
+            min_rms_dbfs=DEFAULT_MIN_RMS_DBFS,
+            max_peak_dbfs=DEFAULT_MAX_PEAK_DBFS,
+        )
+        rec["audio_metadata"] = audio_meta
+        rec["excerpts"] = excerpts
+        rec["zenodo_record_license_url"] = ZENODO_PART2_LICENSE_URL
+        rec["freesound_license_url"] = CC0_LICENSE_URL
+        top_ex = max(excerpts, key=lambda c: c["env_mod_std_db"])
+        new_audition_queue.append(
+            {
+                "freesound_id": rec["freesound_id"],
+                "split": rec["split"],
+                "date": rec["date"],
+                "hhmm": rec["hhmm"],
+                "local_path": rec["local_path"],
+                "start_s": top_ex["start_s"],
+                "end_s": top_ex["end_s"],
+                "rms_dbfs": top_ex["rms_dbfs"],
+                "env_mod_std_db": top_ex["env_mod_std_db"],
+                "band_200_2500_ratio": top_ex["band_200_2500_ratio"],
+                "audition_status": "UNVERIFIED_UNHEARD",
+            }
+        )
+    reviewed["user_audition_queue"] = new_audition_queue
+
+    validate_manifest_invariants(reviewed, check_disk=True, strict_attribution=True)
+    with open(output_manifest_path, "w") as f:
+        json.dump(reviewed, f, indent=2)
+    print(f"PASS: wrote and strictly verified reviewed manifest: {output_manifest_path}")
+    return output_manifest_path
 
 
 def run_curation(
@@ -612,12 +894,12 @@ def run_curation(
     max_file_mb: float = 40.0,
     window_s: float = 10.0,
     excerpts_per_recording: int = 6,
+    min_rms_dbfs: float = DEFAULT_MIN_RMS_DBFS,
 ) -> str:
     os.makedirs(out_dir, exist_ok=True)
     raw_dir = os.path.join(out_dir, "raw")
     os.makedirs(raw_dir, exist_ok=True)
 
-    # 1. Fetch Zenodo Part 2 record metadata (small JSON)
     req = urllib.request.Request(ZENODO_PART2_API_URL, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=20) as r:
         part2_meta = json.loads(r.read().decode("utf-8"))
@@ -638,10 +920,8 @@ def run_curation(
         max_file_bytes=int(max_file_mb * 1024 * 1024),
     )
 
-    # 2. Read ZIP64 Central Directory via HTTP 206 (~158 KB)
     entries = reader.read_central_directory()
 
-    # 3. Extract internal _readme_and_license.txt (~9 KB) and parse licenses
     readme_entry = next((e for e in entries if e["name"] == "_readme_and_license.txt"), None)
     if readme_entry is None:
         raise RuntimeError("_readme_and_license.txt not found inside Part 2 ZIP")
@@ -651,11 +931,9 @@ def run_curation(
         f.write(readme_bytes)
     readme_licenses = parse_readme_licenses(readme_bytes.decode("utf-8", errors="replace"))
 
-    # 4. Select candidate recordings (post-2025-02-28, CC0, summer daytime/evening, distinct dates)
     selected = select_candidates(entries, readme_licenses, n_recordings=n_recordings)
     split_map = assign_recording_splits(selected, n_val=1, n_test=1)
 
-    # 5. Extract each selected WAV via verified HTTP 206 range + CRC-32 + SHA-256
     manifest_recordings: List[Dict[str, Any]] = []
     audition_queue: List[Dict[str, Any]] = []
 
@@ -684,7 +962,11 @@ def run_curation(
                 f.write(raw_bytes)
 
         audio_meta, excerpts = analyze_wav_excerpts(
-            local_path, window_s=window_s, max_excerpts=excerpts_per_recording
+            local_path,
+            window_s=window_s,
+            max_excerpts=excerpts_per_recording,
+            min_rms_dbfs=min_rms_dbfs,
+            max_peak_dbfs=DEFAULT_MAX_PEAK_DBFS,
         )
         split = split_map[rec["freesound_id"]]
 
@@ -692,9 +974,11 @@ def run_curation(
             "freesound_id": rec["freesound_id"],
             "freesound_url": rec["freesound_url"],
             "freesound_license": rec["freesound_license"],
+            "freesound_license_url": CC0_LICENSE_URL,
             "zenodo_record_id": ZENODO_PART2_ID,
             "zenodo_doi": ZENODO_PART2_DOI,
             "zenodo_record_license": part2_meta.get("metadata", {}).get("license", {}).get("id"),
+            "zenodo_record_license_url": ZENODO_PART2_LICENSE_URL,
             "zip_member_name": rec["name"],
             "date": rec["date"],
             "hhmm": rec["hhmm"],
@@ -713,27 +997,25 @@ def run_curation(
         }
         manifest_recordings.append(rec_entry)
 
-        # Flag the highest-modulation excerpt of each recording for user audition
-        if excerpts:
-            top_ex = max(excerpts, key=lambda c: c["env_mod_std_db"])
-            audition_queue.append(
-                {
-                    "freesound_id": rec["freesound_id"],
-                    "split": split,
-                    "date": rec["date"],
-                    "hhmm": rec["hhmm"],
-                    "local_path": local_path,
-                    "start_s": top_ex["start_s"],
-                    "end_s": top_ex["end_s"],
-                    "rms_dbfs": top_ex["rms_dbfs"],
-                    "env_mod_std_db": top_ex["env_mod_std_db"],
-                    "band_200_2500_ratio": top_ex["band_200_2500_ratio"],
-                    "audition_status": "UNVERIFIED_UNHEARD",
-                }
-            )
+        top_ex = max(excerpts, key=lambda c: c["env_mod_std_db"])
+        audition_queue.append(
+            {
+                "freesound_id": rec["freesound_id"],
+                "split": split,
+                "date": rec["date"],
+                "hhmm": rec["hhmm"],
+                "local_path": local_path,
+                "start_s": top_ex["start_s"],
+                "end_s": top_ex["end_s"],
+                "rms_dbfs": top_ex["rms_dbfs"],
+                "env_mod_std_db": top_ex["env_mod_std_db"],
+                "band_200_2500_ratio": top_ex["band_200_2500_ratio"],
+                "audition_status": "UNVERIFIED_UNHEARD",
+            }
+        )
 
     manifest = {
-        "schema_version": "forest_curation_v1",
+        "schema_version": "forest_curation_v2",
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "audition_disclaimer": (
             "No human or automated listening was performed. All recordings and excerpts "
@@ -744,12 +1026,16 @@ def run_curation(
         "sources": {
             "freesound_pack_id": FREESOUND_PACK_ID,
             "freesound_pack_url": FREESOUND_PACK_URL,
+            "freesound_cc0_license_url": CC0_LICENSE_URL,
             "zenodo_part1_id": ZENODO_PART1_ID,
+            "zenodo_part1_doi": ZENODO_PART1_DOI,
             "zenodo_part1_license": "cc-zero",
             "zenodo_part2_id": ZENODO_PART2_ID,
             "zenodo_part2_doi": ZENODO_PART2_DOI,
             "zenodo_part2_url": f"https://zenodo.org/records/{ZENODO_PART2_ID}",
             "zenodo_part2_license": part2_meta.get("metadata", {}).get("license", {}).get("id"),
+            "zenodo_part2_license_url": ZENODO_PART2_LICENSE_URL,
+            "zenodo_part2_attribution": build_part2_attribution_block(),
             "zenodo_part2_zip_name": ZENODO_PART2_ZIP_NAME,
             "zenodo_part2_zip_size_bytes": total_zip_size,
             "zenodo_part2_zip_checksum": zip_file_meta.get("checksum"),
@@ -759,8 +1045,17 @@ def run_curation(
                 "Zenodo Part 1 (18909809) metadata declares cc-zero, whereas Zenodo Part 2 "
                 "(18911328) metadata declares cc-by-4.0 even though its README.txt and internal "
                 "_readme_and_license.txt declare every sound Creative Commons 0 (CC0 1.0). "
-                "Full attribution to Sensing the Forest (AHRC AH/X011585/2) is preserved."
+                "Full CC BY 4.0 attribution (Luigi Marino, Peter Batchelor, Anna Xambó Sedó; "
+                "DOI 10.5281/zenodo.18911328; https://creativecommons.org/licenses/by/4.0/) is "
+                "preserved alongside per-file CC0 1.0 evidence."
             ),
+        },
+        "selection_criteria": {
+            "window_s": window_s,
+            "min_rms_dbfs": min_rms_dbfs,
+            "max_peak_dbfs": DEFAULT_MAX_PEAK_DBFS,
+            "require_zero_clipped_samples": True,
+            "fallback_to_clipped_disabled": True,
         },
         "download_budget": {
             "max_total_mb": max_total_mb,
@@ -776,7 +1071,7 @@ def run_curation(
         "recordings": manifest_recordings,
     }
 
-    validate_manifest_invariants(manifest, check_disk=True)
+    validate_manifest_invariants(manifest, check_disk=True, strict_attribution=True)
 
     manifest_path = os.path.join(out_dir, "forest_manifest.json")
     with open(manifest_path, "w") as f:
@@ -789,15 +1084,71 @@ def run_curation(
     return manifest_path
 
 
-def run_self_test() -> int:
-    """Offline self-test verifying HTTP 200 abort, caps, CRC check, and leak-free splits."""
-    print("Running curate_forest.py offline self-test...")
+def _make_fake_zip_blob(member_name: str, payload: bytes, lh_name: Optional[str] = None) -> Tuple[bytes, Dict[str, Any]]:
+    """Build a minimal in-memory ZIP local-header + DEFLATE member for offline tests."""
+    comp_obj = zlib.compressobj(level=6, method=zlib.DEFLATED, wbits=-zlib.MAX_WBITS)
+    comp = comp_obj.compress(payload) + comp_obj.flush()
+    crc = zlib.crc32(payload) & 0xFFFFFFFF
+    lh_fname = (lh_name if lh_name is not None else member_name).encode("utf-8")
+    lh = struct.pack(
+        "<4sHHHHHIIIHH",
+        b"PK\x03\x04",
+        20,
+        0,
+        8,
+        0,
+        0,
+        crc,
+        len(comp),
+        len(payload),
+        len(lh_fname),
+        0,
+    )
+    blob = lh + lh_fname + comp
+    entry = {
+        "name": member_name,
+        "method": 8,
+        "crc32": f"{crc:08x}",
+        "compressed_size": len(comp),
+        "uncompressed_size": len(payload),
+        "local_header_offset": 0,
+    }
+    return blob, entry
 
-    # 1. HTTP 200 must abort immediately without downloading body
+
+def _make_range_opener(blob: bytes, bad_content_range: Optional[str] = None):
+    """Create a mock urllib opener serving strict HTTP 206 ranges from `blob`."""
+    class FakeResp206:
+        def __init__(self, data: bytes, cr: str):
+            self.status = 206
+            self._data = data
+            self.headers = {"Content-Range": cr}
+        def read(self, n=-1):
+            return self._data if n < 0 else self._data[:n]
+        def close(self):
+            pass
+
+    def opener(req, timeout=10):
+        rng = req.get_header("Range")
+        m = re.match(r"^bytes=(\d+)-(\d+)$", rng)
+        s, e = int(m.group(1)), int(m.group(2))
+        cr = bad_content_range if bad_content_range is not None else f"bytes {s}-{e}/{len(blob)}"
+        return FakeResp206(blob[s : e + 1], cr)
+
+    return opener
+
+
+def run_self_test() -> int:
+    """Comprehensive offline self-test (no network required)."""
+    print("Running curate_forest.py offline self-test...")
+    checks = 0
+
+    # 1. HTTP 200 must abort immediately without reading body
     class FakeResp200:
         status = 200
+        headers = {}
         def read(self, n=-1):
-            raise AssertionError("read() should not be called on HTTP 200!")
+            raise AssertionError("read() must not be called on HTTP 200!")
         def close(self):
             pass
 
@@ -806,27 +1157,127 @@ def run_self_test() -> int:
         total_size=20_000_000_000,
         opener=lambda req, timeout=10: FakeResp200(),
     )
+    caught = False
     try:
         reader_200.fetch_range(0, 63)
-        raise AssertionError("Expected HttpRangeError on HTTP 200")
     except HttpRangeError as exc:
-        assert "HTTP 200" in str(exc)
+        caught = "HTTP 200" in str(exc)
+    assert caught, "Expected HttpRangeError on HTTP 200"
+    checks += 1
 
-    # 2. Byte cap enforcement
-    reader_cap = HttpRangeZipReader(
-        url="https://example.invalid/huge.zip",
-        total_size=100_000_000,
-        max_total_bytes=1024,
-        max_file_bytes=512,
-        opener=lambda req, timeout=10: FakeResp200(),
+    # 2. Exact Content-Range mismatch must abort
+    blob, entry = _make_fake_zip_blob("test.wav", b"hello forest audio " * 20)
+    reader_bad_cr = HttpRangeZipReader(
+        url="https://example.invalid/z.zip",
+        total_size=len(blob),
+        opener=_make_range_opener(blob, bad_content_range=f"bytes 0-10/{len(blob)}"),
     )
+    caught = False
     try:
-        reader_cap.fetch_range(0, 1000)
-        raise AssertionError("Expected HttpRangeError on file cap")
+        reader_bad_cr.fetch_range(0, 29)
     except HttpRangeError as exc:
-        assert "max_file_bytes" in str(exc)
+        caught = "Content-Range mismatch" in str(exc)
+    assert caught, "Expected HttpRangeError on Content-Range mismatch"
+    checks += 1
 
-    # 3. Candidate selection filters out pre-Feb-28-2025 and non-CC0 entries, enforces distinct dates
+    # 3. Single-file cap AND cumulative total byte budget enforcement
+    reader_budget = HttpRangeZipReader(
+        url="https://example.invalid/z.zip",
+        total_size=len(blob),
+        max_file_bytes=20,
+        max_total_bytes=30,
+        opener=_make_range_opener(blob),
+    )
+    caught_file = False
+    try:
+        reader_budget.fetch_range(0, 24)  # 25 bytes > max_file_bytes=20
+    except HttpRangeError as exc:
+        caught_file = "max_file_bytes" in str(exc)
+    assert caught_file, "Expected max_file_bytes rejection"
+
+    _ = reader_budget.fetch_range(0, 19)  # 20 bytes OK
+    caught_cum = False
+    try:
+        reader_budget.fetch_range(20, 34)  # +15 = 35 > max_total_bytes=30
+    except HttpRangeError as exc:
+        caught_cum = "max_total_bytes" in str(exc)
+    assert caught_cum, "Expected cumulative max_total_bytes rejection"
+    checks += 1
+
+    # 4. Embedded local-header filename mismatch must be rejected
+    bad_name_blob, bad_name_entry = _make_fake_zip_blob("expected.wav", b"abc" * 50, lh_name="evil.wav")
+    reader_bad_name = HttpRangeZipReader(
+        url="https://example.invalid/z.zip",
+        total_size=len(bad_name_blob),
+        opener=_make_range_opener(bad_name_blob),
+    )
+    caught = False
+    try:
+        reader_bad_name.extract_member(bad_name_entry)
+    except HttpRangeError as exc:
+        caught = "Local header filename mismatch" in str(exc)
+    assert caught, "Expected local header filename mismatch rejection"
+    checks += 1
+
+    # 5. Zip-bomb bounded decompression guard (forged small usize)
+    bomb_blob, bomb_entry = _make_fake_zip_blob("bomb.wav", b"A" * 50000)
+    bomb_entry_forged = dict(bomb_entry)
+    bomb_entry_forged["uncompressed_size"] = 100  # forged small usize
+    reader_bomb = HttpRangeZipReader(
+        url="https://example.invalid/z.zip",
+        total_size=len(bomb_blob),
+        max_uncompressed_bytes=4096,
+        opener=_make_range_opener(bomb_blob),
+    )
+    caught = False
+    try:
+        reader_bomb.extract_member(bomb_entry_forged)
+    except HttpRangeError as exc:
+        caught = "Zip-bomb" in str(exc)
+    assert caught, "Expected zip-bomb bounded decompression rejection"
+    checks += 1
+
+    # 6. CRC-32 mismatch rejection
+    crc_blob, crc_entry = _make_fake_zip_blob("crc.wav", b"forest wind test" * 10)
+    crc_entry_bad = dict(crc_entry)
+    crc_entry_bad["crc32"] = "deadbeef"
+    reader_crc = HttpRangeZipReader(
+        url="https://example.invalid/z.zip",
+        total_size=len(crc_blob),
+        opener=_make_range_opener(crc_blob),
+    )
+    caught = False
+    try:
+        reader_crc.extract_member(crc_entry_bad)
+    except HttpRangeError as exc:
+        caught = "CRC-32 mismatch" in str(exc)
+    assert caught, "Expected CRC-32 mismatch rejection"
+    checks += 1
+
+    # 7. Clipped-window refusal (no silent fallback to clipped windows)
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
+        clipped_wav = tf.name
+    try:
+        sr = 8000
+        # 20 seconds of full-scale clipped audio (2 windows of 10s, both clipped)
+        arr = np.full(sr * 20, 32767, dtype=np.int16)
+        with wave.open(clipped_wav, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sr)
+            wf.writeframes(arr.tobytes())
+        caught = False
+        try:
+            analyze_wav_excerpts(clipped_wav, window_s=10.0, max_excerpts=1)
+        except RuntimeError as exc:
+            caught = "Insufficient qualifying non-clipped excerpts" in str(exc)
+        assert caught, "Expected RuntimeError refusing clipped windows"
+    finally:
+        if os.path.exists(clipped_wav):
+            os.remove(clipped_wav)
+    checks += 1
+
+    # 8. Candidate selection + recording-level split + manifest validation (no swallowed assertions!)
     fake_entries = [
         {"name": "100__sensingtheforest__2025-02-20_1300.wav", "compressed_size": 600, "uncompressed_size": 1000, "crc32": "00000000", "method": 8, "local_header_offset": 0},
         {"name": "101__sensingtheforest__2025-06-01_1300.wav", "compressed_size": 600, "uncompressed_size": 1000, "crc32": "00000001", "method": 8, "local_header_offset": 1},
@@ -854,42 +1305,75 @@ def run_self_test() -> int:
     lic_map = parse_readme_licenses(fake_readme)
     chosen = select_candidates(fake_entries, lic_map, n_recordings=6)
     chosen_ids = {c["freesound_id"] for c in chosen}
-    assert "100" not in chosen_ids, "Pre-Feb-28 recording should be excluded"
-    assert "101" not in chosen_ids, "Non-CC0 recording should be excluded"
-    assert len({c["date"] for c in chosen}) == 6, "Selected recordings must have distinct dates"
+    assert "100" not in chosen_ids and "101" not in chosen_ids
+    assert len({c["date"] for c in chosen}) == 6
 
-    # 4. Recording-level splits & invariant checker
     splits = assign_recording_splits(chosen, n_val=1, n_test=1)
-    fake_manifest = {
+    valid_manifest = {
+        "schema_version": "forest_curation_v2",
+        "sources": {"zenodo_part2_attribution": build_part2_attribution_block()},
+        "split_summary": {
+            sp: [c["freesound_id"] for c in chosen if splits[c["freesound_id"]] == sp]
+            for sp in ("train", "val", "test")
+        },
         "recordings": [
             {
                 "freesound_id": c["freesound_id"],
                 "freesound_license": c["freesound_license"],
+                "zenodo_record_license": "cc-by-4.0",
                 "date": c["date"],
                 "split": splits[c["freesound_id"]],
                 "original_sha256": hashlib.sha256(c["freesound_id"].encode()).hexdigest(),
                 "uncompressed_size": 1000,
                 "local_path": "/nonexistent",
+                "audio_metadata": {"duration_s": 300.0},
                 "excerpts": [
-                    {"start_s": 0.0, "end_s": 10.0, "audition_status": "UNVERIFIED_UNHEARD"},
-                    {"start_s": 20.0, "end_s": 30.0, "audition_status": "UNVERIFIED_UNHEARD"},
+                    {"start_s": 0.0, "end_s": 10.0, "clipped_samples": 0, "peak_dbfs": -10.0, "audition_status": "UNVERIFIED_UNHEARD"},
+                    {"start_s": 20.0, "end_s": 30.0, "clipped_samples": 0, "peak_dbfs": -10.0, "audition_status": "UNVERIFIED_UNHEARD"},
                 ],
             }
             for c in chosen
-        ]
+        ],
     }
-    validate_manifest_invariants(fake_manifest, check_disk=False)
+    validate_manifest_invariants(valid_manifest, check_disk=False, strict_attribution=True)
+    checks += 1
 
-    # 5. Overlap detection must fail visibly
-    bad_manifest = json.loads(json.dumps(fake_manifest))
-    bad_manifest["recordings"][-1]["original_sha256"] = bad_manifest["recordings"][0]["original_sha256"]
-    try:
-        validate_manifest_invariants(bad_manifest, check_disk=False)
-        raise AssertionError("Expected SHA-256 overlap rejection")
-    except AssertionError as exc:
-        assert "SHA-256 overlap" in str(exc)
+    # 9. Negative manifest checks (each uses ManifestValidationError so AssertionError is never swallowed)
+    def assert_manifest_fails(mutator, expected_substr: str):
+        m = json.loads(json.dumps(valid_manifest))
+        mutator(m)
+        err_msg = None
+        try:
+            validate_manifest_invariants(m, check_disk=False, strict_attribution=True)
+        except ManifestValidationError as exc:
+            err_msg = str(exc)
+        assert err_msg is not None and expected_substr in err_msg, (
+            f"Expected ManifestValidationError containing {expected_substr!r}, got {err_msg!r}"
+        )
 
-    print("PASS: curate_forest.py offline self-test (5/5 checks passed)")
+    assert_manifest_fails(
+        lambda m: m["recordings"][-1].__setitem__("original_sha256", m["recordings"][0]["original_sha256"]),
+        "SHA-256 overlap",
+    )
+    assert_manifest_fails(
+        lambda m: m["split_summary"]["test"].append("999999"),
+        "split_summary['test'] mismatch",
+    )
+    assert_manifest_fails(
+        lambda m: m["recordings"][0]["excerpts"][-1].__setitem__("end_s", 350.0),
+        "exceeds WAV duration",
+    )
+    assert_manifest_fails(
+        lambda m: [r.__setitem__("split", "train") for r in m["recordings"]],
+        "Missing or empty required split",
+    )
+    assert_manifest_fails(
+        lambda m: m["recordings"][0].__setitem__("zenodo_record_license", "proprietary"),
+        "Unexpected zenodo_record_license",
+    )
+    checks += 1
+
+    print(f"PASS: curate_forest.py offline self-test ({checks}/{checks} checks passed)")
     return 0
 
 
@@ -901,7 +1385,22 @@ def main():
     parser.add_argument(
         "--verify-manifest",
         default=None,
-        help="Verify an existing forest_manifest.json against audio files on disk",
+        help="Verify an existing manifest against audio files on disk",
+    )
+    parser.add_argument(
+        "--strict-attribution",
+        action="store_true",
+        help="Fail --verify-manifest if v2 CC BY 4.0 attribution block is missing",
+    )
+    parser.add_argument(
+        "--emit-reviewed-manifest",
+        default=None,
+        help="Build a reviewed v2 manifest from an existing manifest + local WAVs (no downloads)",
+    )
+    parser.add_argument(
+        "--reviewed-output",
+        default="/tmp/opencode/forest-ddsp-data/forest_manifest_reviewed.json",
+        help="Output path for --emit-reviewed-manifest (must differ from input)",
     )
     parser.add_argument(
         "--out-dir",
@@ -928,18 +1427,33 @@ def main():
         default=6,
         help="Non-overlapping excerpts selected per recording (default: 6)",
     )
+    parser.add_argument(
+        "--min-rms-dbfs",
+        type=float,
+        default=DEFAULT_MIN_RMS_DBFS,
+        help=f"Minimum excerpt RMS in dBFS (default: {DEFAULT_MIN_RMS_DBFS})",
+    )
     args = parser.parse_args()
 
     if args.self_test:
         sys.exit(run_self_test())
 
+    if args.emit_reviewed_manifest:
+        emit_reviewed_manifest(args.emit_reviewed_manifest, args.reviewed_output)
+        sys.exit(0)
+
     if args.verify_manifest:
         with open(args.verify_manifest) as f:
             manifest = json.load(f)
-        validate_manifest_invariants(manifest, check_disk=True)
+        warns = validate_manifest_invariants(
+            manifest, check_disk=True, strict_attribution=args.strict_attribution
+        )
+        for w in warns:
+            print(f"WARN: {w}")
         print(
             f"PASS: verified {len(manifest['recordings'])} recordings in {args.verify_manifest} "
-            f"(splits={manifest['split_summary']})"
+            f"(schema={manifest.get('schema_version')}, splits={manifest.get('split_summary')}, "
+            f"checks=3-splits+split_summary+bounds_vs_wav+licenses+crc32+sha256+zero_overlap)"
         )
         sys.exit(0)
 
@@ -950,6 +1464,7 @@ def main():
         max_file_mb=args.max_file_mb,
         window_s=args.window_s,
         excerpts_per_recording=args.excerpts_per_recording,
+        min_rms_dbfs=args.min_rms_dbfs,
     )
 
 
