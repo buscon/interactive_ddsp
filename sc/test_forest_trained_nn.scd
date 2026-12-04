@@ -188,9 +188,9 @@ Routine {
     
     try {
         // Load the model using nn.ar
-        // NN(path) loads a TorchScript model for inference
+        // NN.load(\name, path) loads a TorchScript model for inference
         // The model is loaded and ready for .ar() calls in SynthDefs
-        model = NN(modelPath);
+        model = NN.load(\forestModel, modelPath);
         
         if (model.isNil) {
             "ERROR: NN() returned nil".error;

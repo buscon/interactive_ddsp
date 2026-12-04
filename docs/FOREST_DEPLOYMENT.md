@@ -27,7 +27,8 @@ The Forest DDSP model has been successfully trained, exported, and verified for 
 
 ```supercollider
 // Load the trained Forest DDSP model
-~forestModel = NN("/tmp/opencode/forest-ddsp-export/forest_trained.ts");
+// NN.load(\name, path) is the correct API for nn.ar
+~forestModel = NN.load(\forestModel, "/path/to/forest_trained.ts");
 
 // Verify it loaded
 ~forestModel.notNil;  // should return true
@@ -36,9 +37,12 @@ The Forest DDSP model has been successfully trained, exported, and verified for 
 ### 3. Basic Usage
 
 ```supercollider
+// First load the model
+~forestModel = NN.load(\forestModel, "/path/to/forest_trained.ts");
+
 // Simple synth with Forest DDSP
 (
-SynthDef(\forest_ddsp, { |out=0, sensor=0.5, soundId=0, noteHz=0, reset=0|
+SynthDef(\forest_ddsp, { |out=0, sensor=0.5, noteHz=0|
     var controls, audio;
     
     // 4 control channels: sensor, touch_time, touch_raw, note_hz
@@ -53,7 +57,7 @@ SynthDef(\forest_ddsp, { |out=0, sensor=0.5, soundId=0, noteHz=0, reset=0|
 )
 
 // Play the synth
-x = Synth(\forest_ddsp, [\sensor, 0.5, \soundId, 0]);
+x = Synth(\forest_ddsp, [\sensor, 0.5]);
 
 // Modulate sensor (intensity)
 x.set(\sensor, 0.8);
