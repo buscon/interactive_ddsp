@@ -156,9 +156,18 @@ class SensorDDSP(nn.Module):
         # canopy: rate=1+clip(0.3t,1,30), depth_add=0.5t clip 0..20 (additive FM)
         # swarm: rate=0.1+0.03t, depth_mul=(0.3+0.8t)% multiplicative
         # forestPad/moss/percussion: no LFO
-        self.register_buffer("lfo_rate_base", torch.tensor([1.0, 0.0, 0.1, 0.0, 0.0], dtype=torch.float32))
-        self.register_buffer("lfo_depth_mul_base", torch.tensor([0.0, 0.0, 0.3, 0.0, 0.0], dtype=torch.float32))
-        self.register_buffer("lfo_depth_add_base", torch.tensor([20.0, 0.0, 0.0, 0.0, 0.0], dtype=torch.float32))
+        # Extend to n_sounds if different from default 5
+        lfo_rate_base = torch.tensor([1.0, 0.0, 0.1, 0.0, 0.0], dtype=torch.float32)
+        lfo_depth_mul_base = torch.tensor([0.0, 0.0, 0.3, 0.0, 0.0], dtype=torch.float32)
+        lfo_depth_add_base = torch.tensor([20.0, 0.0, 0.0, 0.0, 0.0], dtype=torch.float32)
+        if n_sounds > 5:
+            # Pad with last value to match n_sounds
+            lfo_rate_base = torch.cat([lfo_rate_base, lfo_rate_base[-1:].expand(n_sounds - 5)])
+            lfo_depth_mul_base = torch.cat([lfo_depth_mul_base, lfo_depth_mul_base[-1:].expand(n_sounds - 5)])
+            lfo_depth_add_base = torch.cat([lfo_depth_add_base, lfo_depth_add_base[-1:].expand(n_sounds - 5)])
+        self.register_buffer("lfo_rate_base", lfo_rate_base)
+        self.register_buffer("lfo_depth_mul_base", lfo_depth_mul_base)
+        self.register_buffer("lfo_depth_add_base", lfo_depth_add_base)
         
         # Residual embeddings for LFO (small init)
         self.lfo_rate_emb = nn.Embedding(n_sounds, 1)
@@ -299,6 +308,19 @@ class SensorDDSP(nn.Module):
             state_dict[prefix + 'swarm_depth_power'] = torch.tensor([1.0], dtype=torch.float32)
         if prefix + 'swarm_depth_min' not in state_dict:
             state_dict[prefix + 'swarm_depth_min'] = torch.tensor([0.0], dtype=torch.float32)
+        # Extend LFO base parameters if checkpoint has fewer sounds than current n_sounds
+        for lfo_name in ('lfo_rate_base', 'lfo_depth_mul_base', 'lfo_depth_add_base'):
+            full_name = prefix + lfo_name
+            if full_name in state_dict:
+                loaded_buf = state_dict[full_name]
+                # Check if we need to extend this buffer
+                if hasattr(self, lfo_name):
+                    current_buf = getattr(self, lfo_name)
+                    if loaded_buf.shape[0] < current_buf.shape[0]:
+                        # Pad with last value to match n_sounds
+                        n_missing = current_buf.shape[0] - loaded_buf.shape[0]
+                        padded = torch.cat([loaded_buf, loaded_buf[-1:].expand(n_missing)])
+                        state_dict[full_name] = padded
         for name, b in self.named_buffers():
             if name == 'attack_lag_s' and (prefix + name) not in state_dict:
                 state_dict[prefix + name] = b.detach().clone()  # V8c: new buffer, default per-sound lag
