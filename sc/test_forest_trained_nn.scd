@@ -275,15 +275,17 @@ Routine {
         if (synth.isNil or: { not(synth.isPlaying) }) {
             ~postTest.value("Basic forward pass (trained)", false, "Synth failed to start");
         } {
-            // Check for audio output (not silence)
-            level = oscillography(server, audioBus, 0.1);
+            // Check for audio output by reading the bus value
+            // Note: This is a simple check, not RMS
+            0.1.wait;  // Let audio generate
+            level = audioBus.get(0).abs;  // Get first channel, absolute value
             
             if (level < 0.001) {
                 ~postTest.value("Basic forward pass (trained)", false, "Output is silent (level=%)".format(level));
             } {
                 // For trained model, we expect foliage-like sound
                 // This should be smoother than random noise
-                // RMS level around 0.01-0.1 is typical for foliage sounds
+                // Level around 0.01-0.5 is typical
                 isReasonableLevel = level > 0.0001;  // At least some output
                 isNotPureNoise = level < 0.5;  // Not pure clipping
                 
@@ -346,7 +348,8 @@ Routine {
         };
         
         // Check output
-        level = oscillography(server, audioBus, 0.5);
+        0.1.wait;  // Let audio generate
+        level = audioBus.get(0).abs;  // Get first channel, absolute value
         
         if (level < 0.001) {
             ~postTest.value("Streaming behavior (trained)", false, "Output is silent during streaming");
@@ -460,7 +463,7 @@ Routine {
         
         0.5.wait;
         
-        level = oscillography(server, audioBus, 0.1);
+        level = audioBus.get(0).abs;  // Get first channel, absolute value
         
         if (level < 0.001) {
             ~postTest.value("Sound ID handling", false, "Output is silent");
