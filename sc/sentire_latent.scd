@@ -11,7 +11,9 @@ Configure before loading:
     allowSampleRateMismatch: false, // opt in to pitch/speed mismatch
     idleGate: true,                 // z=0 may decode to audible audio
     gain: 0.15,                     // clipped to [0, 0.5]
-    bufferSize: nil                 // default max(model minBufferSize, driver blockSize)
+    latentHopSamples: 2048,          // required: decoder frame hop; nn.ar ABI omits this
+    driverBlockSize: 1024,           // conservative JACK/PipeWire default; set for your driver
+    bufferSize: nil                  // default max(model minimum, driverBlockSize)
   );
   "/path/to/sc/sentire_latent.scd".load;
 
@@ -27,6 +29,8 @@ var gain = (cfg[\gain] ? 0.15).asFloat.clip(0.0, 0.5);
 var gateEnabled = cfg[\idleGate] ?? { true };
 var zScale = (cfg[\zScale] ? 2.0).asFloat.clip(0.0, 3.0);
 var allowMismatch = cfg[\allowSampleRateMismatch] ? false;
+var latentHopSamples = cfg[\latentHopSamples];
+var driverBlockSize = (cfg[\driverBlockSize] ? 1024).asInteger;
 var onReady = cfg[\onReady];
 
 if (server.serverRunning.not) {
@@ -69,6 +73,19 @@ NN.load(key, path, server: server, action: { |model|
 	nOutputs = decode.numOutputs;
 	modelRate = model.info.sampleRate;
 	minSize = model.info.minBufferSize.max(1);
+	// NNModelMethod exposes only input/output counts in the installed nn.ar ABI.
+	// Neither minBufferSize nor server blockSize is a decoder frame hop. Require
+	// an explicit model-validated hop when that metadata is unavailable.
+	if (latentHopSamples.isNil and: { model.info.respondsTo(\latentHopSamples) }) {
+		latentHopSamples = model.info.perform(\latentHopSamples);
+	};
+	if (latentHopSamples.isNil or: { latentHopSamples.asInteger <= 0 }) {
+		Error("sentire_latent: decoder frame hop is not present in NN metadata. Set latentHopSamples to the model's validated input hop (e.g. 2048 only for models verified to use it).").throw;
+	};
+	latentHopSamples = latentHopSamples.asInteger;
+	if (driverBlockSize <= 0) {
+		Error("sentire_latent: driverBlockSize must be a positive configured estimate.").throw;
+	};
 	if (nInputs < 1 or: { nOutputs < 1 }) {
 		Error("sentire_latent: invalid decode dimensions % inputs / % outputs.".format(nInputs, nOutputs)).throw;
 	};
@@ -81,15 +98,18 @@ NN.load(key, path, server: server, action: { |model|
 		};
 	};
 
-	// nn.ar metadata does not expose decode's frame ratio separately. minBufferSize
-	// is the model requirement; also honor the running driver's block size.
-	bufferSize = cfg[\bufferSize] ? minSize.max(server.options.blockSize ? 64);
+	// nn.ar metadata does not expose the driver callback size; driverBlockSize is
+	// an explicit estimate, not server.options.blockSize (the SC control block).
+	bufferSize = cfg[\bufferSize] ? minSize.max(driverBlockSize);
 	bufferSize = bufferSize.asInteger;
+	if (bufferSize == 0) {
+		"sentire_latent: bufferSize=0 is synchronous and may block the audio thread; RAVE decode can exceed a control-block deadline.".warn;
+	};
 	if (bufferSize > 0 and: { bufferSize < minSize }) {
 		Error("sentire_latent: bufferSize % is below model minBufferSize %.".format(bufferSize, minSize)).throw;
 	};
-	if (bufferSize > 0 and: { bufferSize < (server.options.blockSize ? 64) }) {
-		Error("sentire_latent: bufferSize % is below server block size.".format(bufferSize)).throw;
+	if (bufferSize > 0 and: { bufferSize < driverBlockSize }) {
+		"sentire_latent: bufferSize % is below configured driverBlockSize %; async decode may underrun or emit silence.".format(bufferSize, driverBlockSize).warn;
 	};
 	if ("OMP_NUM_THREADS".getenv != "1") {
 		"sentire_latent: set OMP_NUM_THREADS=1 (and MKL_NUM_THREADS=1) for predictable inference cost.".warn;
@@ -100,8 +120,27 @@ NN.load(key, path, server: server, action: { |model|
 	if (nOutputs != 1) {
 		"sentire_latent: decoder has % outputs; only output channel 0 is used.".format(nOutputs).warn;
 	};
+	if (g.notNil and: { g.config.notNil }) {
+		var proximityMode = g.config[\proximitySensor];
+		var audioInterface = g.config.audioInterface;
+		var touchThreshold = if (audioInterface.notNil) { audioInterface[\thresholdTouch] } { nil };
+		if (proximityMode == \wireless) {
+			"sentire_latent: wireless profile uses a separate touch average (thresholdTouch=%); this live latent mapping is calibrated for wired raw proximity and wireless behavior is unvalidated.".format(touchThreshold).warn;
+		};
+	};
 
 	~sentireLatent[\model] = model;
+	~sentireLatent[\latentHopSamples] = latentHopSamples;
+	~sentireLatent[\driverBlockSize] = driverBlockSize;
+	~sentireLatent[\bufferSize] = bufferSize;
+	// Proximity increases flip speed: step = max(1, round(maxSteps * (1-prox))).
+	// Phasor rate is cycles/sample: a [0,2) wrap yields one polarity toggle per
+	// step*hop samples, i.e. at model frame rate / step.
+	~sentireLatent[\instancePolarity] = { |proximity, hop, maxSteps|
+		var step = ((1 - Sanitize.ar(proximity, 0).clip(0, 1)) * maxSteps).round.max(1);
+		var phase = Phasor.ar(0, 1 / (step * hop), 0, 2);
+		Select.ar(phase < 1, [DC.ar(-1), DC.ar(1)])
+	};
 	specs = [\latentContinuous, \latentInstance];
 	specs.do { |envKey|
 		var env = SentireSoundEnvironment(
@@ -111,8 +150,7 @@ NN.load(key, path, server: server, action: { |model|
 				var touch = Sanitize.ar(\touch.ar(0), 0).clip(0, 1).lag(0.05);
 				var velocity = Slope.ar(prox).clip(-2, 2);
 				var polarity = if (envKey == \latentInstance) {
-					var phase = Phasor.ar(0, (1 - prox).max(0.01) * SampleRate.ir / minSize, 0, 2);
-					Select.ar(phase < 1, [DC.ar(-1), DC.ar(1)])
+					~sentireLatent[\instancePolarity].value(prox, latentHopSamples, 10)
 				} { DC.ar(1) };
 				var controls = [
 					(prox * 2 - 1) * zScale * polarity,
@@ -124,6 +162,7 @@ NN.load(key, path, server: server, action: { |model|
 				controls = controls.collect { |sig| Sanitize.ar(sig, 0).clip(-3, 3) };
 				inputs = Array.fill(nInputs, { |i| if (i < controls.size) { controls[i] } { DC.ar(0) } });
 				decoded = NN(key, \decode).ar(inputs, bufferSize: bufferSize);
+				// Decode may expose outputs as an array; use output channel zero.
 				decoded = Sanitize.ar(decoded.asArray[0], 0);
 				decoded = LeakDC.ar(decoded);
 				gate = if (gateEnabled) { prox.max(touch).linlin(0.02, 0.12, 0, 1).clip(0, 1).lag(0.08) } { DC.ar(1) };
@@ -141,7 +180,7 @@ NN.load(key, path, server: server, action: { |model|
 		~sentireLatent[\environments][envKey] = env;
 	};
 	~sentireLatent[\ready] = true;
-	"sentire_latent: registered %; decode % in / % out, model rate % Hz, minBufferSize %, bufferSize %.".format(specs, nInputs, nOutputs, modelRate, minSize, bufferSize).postln;
+	"sentire_latent: registered %; decode % in / % out, model rate % Hz, minBufferSize %, latentHopSamples %, configured driverBlockSize %, bufferSize %.".format(specs, nInputs, nOutputs, modelRate, minSize, latentHopSamples, driverBlockSize, bufferSize).postln;
 	if (onReady.notNil) { onReady.value(~sentireLatent) };
 });
 
