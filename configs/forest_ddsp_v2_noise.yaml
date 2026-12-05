@@ -1,0 +1,111 @@
+# Forest DDSP v2 noise-only configuration.
+# Changes from v1: noise_only removes the harmonic branch; 129 bands improve
+# noise-filter resolution while retaining an efficient 256-point IRFFT.
+# Per-recording normalization addresses the very low raw recording level.
+
+data:
+  root: /tmp/opencode/forest-ddsp-data/prepared/
+  manifest: /tmp/opencode/forest-ddsp-data/forest_manifest_prepared.json
+  chunk_s: 10.0
+  train_splits: ["train"]
+  val_splits: ["val"]
+  test_splits: ["test"]
+  sensor_key: "sensor"
+  audio_key: "audio"
+  touch_time_key: "touch_time"
+  metadata_key: "metadata"
+  sample_rate: 48000
+  audio_dtype: int16
+  sensor_rate_hz: 100
+  sensor_dtype: float32
+  num_workers: 4
+  prefetch_factor: 2
+  pin_memory: true
+  # V2: one scalar gain per recording, from its own segments in its fixed split.
+  normalize:
+    enabled: true
+    target_dbfs: -23.0
+    max_gain_db: 35.5
+    # 26 dB excludes the observed impulsive-crested train segments (25.06 vs 28.38 dB).
+    max_crest_db: 26.0
+    # Safety cap guarantees normalized segment peaks remain below full-scale clipping.
+    max_peak_dbfs: -1.0
+
+model:
+  n_sounds: 6
+  sound_names:
+    - "822797"
+    - "822812"
+    - "822960"
+    - "830641"
+    - "830645"
+    - "830737"
+  hidden_size: 512
+  n_harmonic: 100
+  # V2: finer noise-filter bank.
+  n_bands: 129
+  sampling_rate: 48000
+  block_size: 480
+  sound_emb_dim: 16
+  max_f0_octaves: 2.0
+  f0_base_hz_override: [110.0, 110.0, 110.0, 110.0, 110.0, 110.0]
+  attack_lag_s: [0.023, 0.023, 0.023, 0.023, 0.023, 0.023]
+  lfo_rate_base: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  lfo_depth_mul_base: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  lfo_depth_add_base: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  # Dead in this trainer: it never invokes loss_curriculum.
+  onset_weighting:
+    enabled: false
+    factor: 5.0
+    pre_ms: 25
+    window_ms: 400
+    peak_ms: 90
+    touch_rate_hz: 100
+  # V2: synthesize stochastic noise only.
+  noise_only: true
+  swarm_mode: legacy
+  swarm_depth_buildup: 0.0
+  swarm_depth_power: 1.0
+  swarm_depth_min: 0.0
+  tilt_init: true
+
+loss:
+  scales: [4096, 2048, 1024, 512, 256, 128]
+  overlap: 0.75
+  w_multiscale: 1.0
+  w_attack: 0.0
+  w_mod_spec: 0.0
+  w_shape: 0.0
+  w_lin: 100.0
+  w_rms: 1.0
+  # V2: framewise log-RMS L1 provides 100 Hz envelope supervision.
+  rms_mode: frame_log
+
+train:
+  batch: 8
+  lr_start: 1.0e-3
+  lr_stop: 1.0e-4
+  decay_over: 1000
+  steps: 2000
+  seed: 0
+  eval_every: 250
+  eval_curves: null
+  save_every: 250
+  max_grad_norm: 5.0
+  max_restarts: 3
+  collapse_threshold: 0.1
+
+output:
+  # V2 uses a distinct run directory; v1 artifacts remain untouched.
+  root: /tmp/opencode/forest-ddsp-training
+  checkpoints_dir: checkpoints
+  logs_dir: logs
+  renders_dir: renders
+  tb_flush_secs: 20
+  log_csv: train_log.csv
+
+finetune:
+  enabled: false
+  init_checkpoint: null
+  finetune_steps: 1000
+  finetune_lr: 3.0e-4
