@@ -146,7 +146,12 @@ NN.load(key, path, server: server, action: { |model|
 		var env = SentireSoundEnvironment(
 			envKey,
 			source: {
-				var prox = Sanitize.ar(\proximity.ar(0), 0).clip(0, 1).lag(0.08);
+				// Sentire's wired proximity NodeChain emits two audio channels
+				// (the normalized sensor value is channel 0; channel 1 may be zero).
+				// Select one channel before building the NN input array, otherwise
+				// multichannel expansion creates accidental decoder batches.
+				var rawProximity = Sanitize.ar(\proximity.ar(0), 0);
+				var prox = Select.ar(0, rawProximity.asArray).clip(0, 1).lag(0.08);
 				var touch = Sanitize.ar(\touch.ar(0), 0).clip(0, 1).lag(0.05);
 				var velocity = Slope.ar(prox).clip(-2, 2);
 				var polarity = if (envKey == \latentInstance) {
@@ -162,8 +167,10 @@ NN.load(key, path, server: server, action: { |model|
 				controls = controls.collect { |sig| Sanitize.ar(sig, 0).clip(-3, 3) };
 				inputs = Array.fill(nInputs, { |i| if (i < controls.size) { controls[i] } { DC.ar(0) } });
 				decoded = NN(key, \decode).ar(inputs, bufferSize: bufferSize);
-				// Decode may expose outputs as an array; use output channel zero.
-				decoded = Sanitize.ar(decoded.asArray[0], 0);
+				// MultiOutUGen outputs can be nested arrays in SynthDef graph
+				// construction. Flatten first; otherwise Pan2 receives a multichannel
+				// array, creating nested stereo outputs that NodeProxy wraps/silences.
+				decoded = Sanitize.ar(decoded.asArray.flat[0], 0);
 				decoded = LeakDC.ar(decoded);
 				gate = if (gateEnabled) { prox.max(touch).linlin(0.02, 0.12, 0, 1).clip(0, 1).lag(0.08) } { DC.ar(1) };
 				decoded = Limiter.ar((decoded * \latentGain.kr(gain).clip(0, 0.5) * gate).clip2(0.85), 0.85, 0.01);
@@ -178,6 +185,21 @@ NN.load(key, path, server: server, action: { |model|
 			numChannels: 2
 		);
 		~sentireLatent[\environments][envKey] = env;
+	};
+	// SentireEnvelope.asNodeProxy initializes its mapping source in a fork.
+	// Do not signal ready until those asynchronously-created mapping nodes have
+	// had a scheduling turn and their server graph changes are acknowledged.
+	server.sync;
+	0.1.wait;
+	server.sync;
+	// If registration happens while Sentire's selector is already running,
+	// NodeChain replacement can race an asynchronously-created SentireEnvelope
+	// proxy. Re-apply the current proximity-detection route once both mapping
+	// graphs exist; this is idempotent and avoids relying on a later reselection.
+	if (g.notNil and: { g.controller.notNil } and: { g.controller.signalFlow.notNil }) {
+		var detector = g.controller.signalFlow.proximityDetection;
+		~sentireLatent[\environments].values.do { |environment| environment.set(\in, detector) };
+		server.sync;
 	};
 	~sentireLatent[\ready] = true;
 	"sentire_latent: registered %; decode % in / % out, model rate % Hz, minBufferSize %, latentHopSamples %, configured driverBlockSize %, bufferSize %.".format(specs, nInputs, nOutputs, modelRate, minSize, latentHopSamples, driverBlockSize, bufferSize).postln;
