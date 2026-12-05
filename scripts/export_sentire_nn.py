@@ -94,6 +94,7 @@ class SentireNN(nn.Module):
         touch_mode: int = 0,
         noise_history: bool = True,
         hold_controls: bool = False,
+        noise_only: bool = False,
     ):
         super().__init__()
 
@@ -131,6 +132,7 @@ class SentireNN(nn.Module):
         # True  = hold per-frame f0/amplitudes for the whole block, identical to
         #         synth.upsample (F.interpolate default mode='nearest') used in training.
         self.hold_controls: bool = bool(hold_controls)
+        self.noise_only: bool = bool(noise_only)
         self.dt: float = float(block_size) / float(sampling_rate)
 
         # --- nn.ar / nn_tilde ABI metadata ---
@@ -516,94 +518,101 @@ class SentireNN(nn.Module):
         noise_param = noise_param + fh[..., n_harm_out:]
 
         # 4. f0 + stateful hybrid LFO
-        f0_base = self.f0_base[sound_t].view(1, 1, 1)
-        note_f0 = torch.where(note_t > 0.0, note_t, f0_base)
+        f0 = torch.zeros_like(note_t)
+        if not self.noise_only:
+            f0_base = self.f0_base[sound_t].view(1, 1, 1)
+            note_f0 = torch.where(note_t > 0.0, note_t, f0_base)
 
-        if self.freeze_f0:
-            f0_deviation = torch.zeros_like(note_t)
-        else:
-            if self.f0_uses_note:
-                f0_in = torch.cat([mlp_out, onset_t, touch_t, note_t], dim=-1)
+            if self.freeze_f0:
+                f0_deviation = torch.zeros_like(note_t)
             else:
-                f0_in = torch.cat([mlp_out, onset_t, touch_t], dim=-1)
-            f0_deviation = torch.clamp(self.f0_head(f0_in), -3.0, 3.0)
+                if self.f0_uses_note:
+                    f0_in = torch.cat([mlp_out, onset_t, touch_t, note_t], dim=-1)
+                else:
+                    f0_in = torch.cat([mlp_out, onset_t, touch_t], dim=-1)
+                f0_deviation = torch.clamp(self.f0_head(f0_in), -3.0, 3.0)
 
-        f0 = note_f0 * torch.pow(2.0, self.max_f0_octaves * torch.tanh(f0_deviation))
+            f0 = note_f0 * torch.pow(2.0, self.max_f0_octaves * torch.tanh(f0_deviation))
 
-        in_touch = (touch_t[..., :1] > 0.0).float()
-        rate_emb = self.lfo_rate_emb(sound_t).squeeze(-1)
-        depth_mul = self.lfo_depth_mul_base[sound_t] + self.lfo_depth_mul_emb(sound_t).squeeze(-1)
-        depth_add_emb = self.lfo_depth_add_emb(sound_t).squeeze(-1)
+            in_touch = (touch_t[..., :1] > 0.0).float()
+            rate_emb = self.lfo_rate_emb(sound_t).squeeze(-1)
+            depth_mul = self.lfo_depth_mul_base[sound_t] + self.lfo_depth_mul_emb(sound_t).squeeze(-1)
+            depth_add_emb = self.lfo_depth_add_emb(sound_t).squeeze(-1)
 
-        buildup = float(self.swarm_depth_buildup[0].item())
-        dpower = float(self.swarm_depth_power[0].item())
-        dmin = float(self.swarm_depth_min[0].item())
-        if buildup > 0.0 and sound_id == 2:
-            t_contact = t_sec_raw * in_t
-            u = (t_contact / buildup).clamp(0.0, 1.0)
-            if dpower == 1.0 and dmin == 0.0:
-                depth_mul = depth_mul * u.view(-1)
-            else:
-                d_max = float(self.lfo_depth_mul_base[sound_id].item())
-                u_val = float(u.item())
-                sw_depth = dmin + (d_max - dmin) * (u_val ** dpower)
-                depth_mul = torch.tensor([sw_depth], dtype=torch.float32, device=device)
+            buildup = float(self.swarm_depth_buildup[0].item())
+            dpower = float(self.swarm_depth_power[0].item())
+            dmin = float(self.swarm_depth_min[0].item())
+            if buildup > 0.0 and sound_id == 2:
+                t_contact = t_sec_raw * in_t
+                u = (t_contact / buildup).clamp(0.0, 1.0)
+                if dpower == 1.0 and dmin == 0.0:
+                    depth_mul = depth_mul * u.view(-1)
+                else:
+                    d_max = float(self.lfo_depth_mul_base[sound_id].item())
+                    u_val = float(u.item())
+                    sw_depth = dmin + (d_max - dmin) * (u_val ** dpower)
+                    depth_mul = torch.tensor([sw_depth], dtype=torch.float32, device=device)
 
-        t_sc = (t_sec_raw - lag).clamp(min=0.0) * in_t
-        depth_add_t = (
-            (0.5 * t_sc).clamp(max=20.0) + 0.1 * depth_add_emb.view(-1, 1, 1)
-        ) * (self.lfo_depth_add_base[sound_t] > 0.0).float().view(-1, 1, 1)
-        rate_t = 1.0 + (0.3 * t_sc).clamp(1.0, 30.0) + 0.1 * rate_emb.view(-1, 1, 1)
+            t_sc = (t_sec_raw - lag).clamp(min=0.0) * in_t
+            depth_add_t = (
+                (0.5 * t_sc).clamp(max=20.0) + 0.1 * depth_add_emb.view(-1, 1, 1)
+            ) * (self.lfo_depth_add_base[sound_t] > 0.0).float().view(-1, 1, 1)
+            rate_t = 1.0 + (0.3 * t_sc).clamp(1.0, 30.0) + 0.1 * rate_emb.view(-1, 1, 1)
 
-        new_lfo_phase = (float(self.lfo_phase_buf[0].item()) + float(rate_t.item()) * self.dt) % 1.0
-        self.lfo_phase_buf.fill_(new_lfo_phase)
-        sin_phase = math.sin(2.0 * math.pi * new_lfo_phase)
+            new_lfo_phase = (float(self.lfo_phase_buf[0].item()) + float(rate_t.item()) * self.dt) % 1.0
+            self.lfo_phase_buf.fill_(new_lfo_phase)
+            sin_phase = math.sin(2.0 * math.pi * new_lfo_phase)
 
-        f0 = f0 * (1.0 + in_touch * depth_mul.view(1, 1, 1) * sin_phase)
-        f0 = f0 + in_touch * depth_add_t * sin_phase
-        f0 = torch.clamp(f0, 20.0, 2000.0)
+            f0 = f0 * (1.0 + in_touch * depth_mul.view(1, 1, 1) * sin_phase)
+            f0 = f0 + in_touch * depth_add_t * sin_phase
+            f0 = torch.clamp(f0, 20.0, 2000.0)
 
         # 5. Harmonic & noise scaling
-        harmonic_param = self._scale_function(harmonic_param)
-        total_amp = harmonic_param[..., :1]
-        amplitudes = self._remove_above_nyquist(harmonic_param[..., 1:], f0)
-        amplitudes = amplitudes / (amplitudes.sum(dim=-1, keepdim=True) + 1e-8)
-        amplitudes = amplitudes * total_amp
+        amplitudes = torch.zeros_like(harmonic_param[..., 1:])
+        if not self.noise_only:
+            harmonic_param = self._scale_function(harmonic_param)
+            total_amp = harmonic_param[..., :1]
+            amplitudes = self._remove_above_nyquist(harmonic_param[..., 1:], f0)
+            amplitudes = amplitudes / (amplitudes.sum(dim=-1, keepdim=True) + 1e-8)
+            amplitudes = amplitudes * total_amp
 
         noise_scaled = self._scale_function(noise_param - 5.0)
 
         if self.touch_amp_head_enabled:
             raw = self.touch_amp_proj(torch.cat([fast, emb], dim=-1))
-            t_harm_amp = gate * F.softplus(raw[..., :1])
-            t_harm_dist = F.softmax(raw[..., 1 : 1 + self.n_harmonic], dim=-1)
-            t_harm = self._remove_above_nyquist(t_harm_dist * t_harm_amp, f0)
-            amplitudes = amplitudes + t_harm
+            if not self.noise_only:
+                t_harm_amp = gate * F.softplus(raw[..., :1])
+                t_harm_dist = F.softmax(raw[..., 1 : 1 + self.n_harmonic], dim=-1)
+                t_harm = self._remove_above_nyquist(t_harm_dist * t_harm_amp, f0)
+                amplitudes = amplitudes + t_harm
             t_noise = gate * F.softplus(raw[..., 1 + self.n_harmonic :])
             noise_scaled = noise_scaled + t_noise
 
         # 6. Smooth interpolation + continuous-phase additive synth
-        curr_f0 = f0.view(1, 1)
-        curr_amps = amplitudes.view(1, -1)
+        harmonic = torch.zeros(self.block_size, dtype=torch.float32, device=device)
+        if not self.noise_only:
+            curr_f0 = f0.view(1, 1)
+            curr_amps = amplitudes.view(1, -1)
 
-        if int(self.has_prev_buf[0].item()) == 0:
+            if int(self.has_prev_buf[0].item()) == 0:
+                self.prev_f0.copy_(curr_f0)
+                self.prev_amps.copy_(curr_amps)
+                self.has_prev_buf.fill_(1)
+
+            if self.hold_controls:
+                f0_up = curr_f0 + self.ramp * 0.0
+                amps_up = curr_amps + self.ramp * 0.0
+            else:
+                f0_up = self.prev_f0 + self.ramp * (curr_f0 - self.prev_f0)
+                amps_up = self.prev_amps + self.ramp * (curr_amps - self.prev_amps)
             self.prev_f0.copy_(curr_f0)
             self.prev_amps.copy_(curr_amps)
-            self.has_prev_buf.fill_(1)
 
-        if self.hold_controls:
-            f0_up = curr_f0 + self.ramp * 0.0
-            amps_up = curr_amps + self.ramp * 0.0
-        else:
-            f0_up = self.prev_f0 + self.ramp * (curr_f0 - self.prev_f0)
-            amps_up = self.prev_amps + self.ramp * (curr_amps - self.prev_amps)
-        self.prev_f0.copy_(curr_f0)
-        self.prev_amps.copy_(curr_amps)
-
-        dphi = (2.0 * math.pi / float(self.sampling_rate)) * f0_up
-        omega = float(self.osc_phase_buf[0].item()) + torch.cumsum(dphi, dim=0)
-        new_phase = float(omega[-1, 0].item()) % (2.0 * math.pi)
-        self.osc_phase_buf.fill_(new_phase)
-        harmonic = (torch.sin(omega * self.harmonics) * amps_up).sum(dim=-1)
+            dphi = (2.0 * math.pi / float(self.sampling_rate)) * f0_up
+            omega = float(self.osc_phase_buf[0].item()) + torch.cumsum(dphi, dim=0)
+            new_phase = float(omega[-1, 0].item()) % (2.0 * math.pi)
+            self.osc_phase_buf.fill_(new_phase)
+            harmonic = (torch.sin(omega * self.harmonics) * amps_up).sum(dim=-1)
 
         # 7. Causal filtered noise
         white = torch.rand(1, 1, self.block_size, dtype=torch.float32, device=device) * 2.0 - 1.0
@@ -619,7 +628,7 @@ class SentireNN(nn.Module):
         )[0, 0, self.block_size :]
         self.prev_white.copy_(white)
 
-        sig = (harmonic + noise_out).view(-1)
+        sig = (noise_out if self.noise_only else harmonic + noise_out).view(-1)
 
         # 8. Optional causal partitioned FFT reverb
         if self.use_reverb:
@@ -699,6 +708,7 @@ def build_sentire_nn_from_checkpoint(
     touch_mode: int = 0,
     noise_history: bool = True,
     hold_controls: bool = False,
+    noise_only: Optional[bool] = None,
 ) -> Tuple[SentireNN, dict]:
     """Load a SensorDDSP checkpoint into a standalone SentireNN instance."""
     config_path = os.path.join(run_dir, "config.yaml")
@@ -716,6 +726,7 @@ def build_sentire_nn_from_checkpoint(
     if isinstance(state_dict, dict) and "model" in state_dict and "f0_base" not in state_dict:
         state_dict = state_dict["model"]  # trainer checkpoints: {'model', 'step', 'val_loss'}
     model_cfg = dict(run_config["model"])
+    noise_only = bool(model_cfg.get("noise_only", False)) if noise_only is None else bool(noise_only)
 
     n_sounds = int(state_dict["f0_base"].shape[0])
     hidden_size = int(model_cfg.get("hidden_size", 512))
@@ -795,6 +806,7 @@ def build_sentire_nn_from_checkpoint(
         touch_mode=touch_mode,
         noise_history=noise_history,
         hold_controls=hold_controls,
+        noise_only=noise_only,
     )
 
     # Map checkpoint weights into flattened SentireNN parameter names
@@ -877,6 +889,7 @@ def load_and_export(
     touch_mode: int = 0,
     noise_history: bool = True,
     hold_controls: bool = False,
+    noise_only: Optional[bool] = None,
 ) -> str:
     """Load SensorDDSP checkpoint, script to TorchScript (nn.ar ABI), save, and verify."""
     model, _ = build_sentire_nn_from_checkpoint(
@@ -889,6 +902,7 @@ def load_and_export(
         touch_mode=touch_mode,
         noise_history=noise_history,
         hold_controls=hold_controls,
+        noise_only=noise_only,
     )
 
     # Sanity-check eager forward pass
