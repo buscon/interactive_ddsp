@@ -26,6 +26,10 @@ data:
     enabled: true
     target_dbfs: -23.0
     max_gain_db: 35.5
+    # 26 dB excludes the observed impulsive-crested train segments (25.06 vs 28.38 dB).
+    max_crest_db: 26.0
+    # Safety cap guarantees normalized segment peaks remain below full-scale clipping.
+    max_peak_dbfs: -1.0
 
 model:
   n_sounds: 6

@@ -12,35 +12,11 @@ import yaml
 from scipy.io import wavfile
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
-from engine_ddsp.sensor_ddsp import SensorDDSP
 from engine_ddsp.synth import multiscale_fft
 from scripts.forest.train_forest_ddsp import (
-    compute_multiscale_loss, compute_recording_gains, sound_id_mapping,
+    build_forest_model, compute_multiscale_loss, compute_recording_gains,
+    screen_training_segments, sound_id_mapping,
 )
-
-
-def build_forest_model(config):
-    mc = config.get('model', {}).copy()
-    for key in ('sound_names', 'lfo_rate_base', 'lfo_depth_mul_base', 'lfo_depth_add_base'):
-        mc.pop(key, None)
-    f0 = mc.pop('f0_base_hz_override', None)
-    if f0 is None:
-        f0 = [110.] * mc.get('n_sounds', 6)
-    attack = mc.pop('attack_lag_s', None)
-    onset = mc.pop('onset_weighting', None)
-    model = SensorDDSP(f0_base_hz=f0, **mc, onset_weighting=onset, attack_lag_s=None)
-    n = model.n_sounds
-    for name, values in (
-        ('lfo_rate_base', config.get('model', {}).get('lfo_rate_base')),
-        ('lfo_depth_mul_base', config.get('model', {}).get('lfo_depth_mul_base')),
-        ('lfo_depth_add_base', config.get('model', {}).get('lfo_depth_add_base')),
-        ('attack_lag_s', attack),
-    ):
-        if values is not None:
-            values = list(values)
-            values = (values + [values[-1]] * max(0, n - len(values)))[:n]
-            model.register_buffer(name, torch.tensor(values, dtype=torch.float32))
-    return model
 
 
 def dbfs(rms):
@@ -82,7 +58,9 @@ def write_float_wav(path, rate, audio):
     wavfile.write(str(path), rate, np.asarray(audio, dtype=np.float32))
 
 
-def evaluate_segment(model, seg, config, gains, id_mapping, device, normalized_model):
+def evaluate_segment(
+    model, seg, config, gains, id_mapping, device, normalized_model, eval_rms_mode='frame_log'
+):
     data = config['data']
     target, raw_target, sensor, touch, sound_id, note, gain = input_tensors(
         seg, data['root'], gains, id_mapping, device
@@ -90,19 +68,20 @@ def evaluate_segment(model, seg, config, gains, id_mapping, device, normalized_m
     with torch.no_grad():
         pred = model(sensor=sensor, touch=touch, sound_id=sound_id, note=note).squeeze(-1)
     n = min(pred.shape[-1], len(target))
-    raw_pred = pred[..., :n]
-    normalized_pred = raw_pred if normalized_model else raw_pred * gain
+    predicted = pred[..., :n]
+    normalized_pred = predicted if normalized_model else predicted * gain
+    raw_pred = predicted / gain if normalized_model else predicted
     target_t = torch.from_numpy(target[:n]).unsqueeze(0).to(device)
     norm_loss, parts = compute_multiscale_loss(
         normalized_pred, target_t, config.get('loss', {}).get('scales', [4096, 2048, 1024, 512, 256, 128]),
         config.get('loss', {}).get('overlap', .75), config.get('loss', {}).get('w_lin', 100.),
-        config.get('loss', {}).get('w_rms', 1.), config.get('loss', {}).get('rms_mode', 'clip')
+        config.get('loss', {}).get('w_rms', 1.), eval_rms_mode
     )
     raw_target_t = torch.from_numpy(raw_target[:n]).unsqueeze(0).to(device)
     raw_loss, raw_parts = compute_multiscale_loss(
         raw_pred, raw_target_t, config.get('loss', {}).get('scales', [4096, 2048, 1024, 512, 256, 128]),
         config.get('loss', {}).get('overlap', .75), config.get('loss', {}).get('w_lin', 100.),
-        config.get('loss', {}).get('w_rms', 1.), config.get('loss', {}).get('rms_mode', 'clip')
+        config.get('loss', {}).get('w_rms', 1.), eval_rms_mode
     )
     p_np = normalized_pred.squeeze(0).cpu().numpy()
     t_np = target[:n]
@@ -141,6 +120,10 @@ def main():
     parser.add_argument('--norm-from', default='self', help="self or run directory containing gains.json")
     parser.add_argument('--max-segments', type=int, default=None)
     parser.add_argument('--seed', type=int, default=0, help='Fixed synthesis noise seed')
+    parser.add_argument(
+        '--eval-rms-mode', choices=('frame_log', 'clip'), default='frame_log',
+        help='Shared RMS loss definition for fair cross-config evaluation',
+    )
     args = parser.parse_args()
     checkpoint = Path(args.checkpoint).resolve()
     config_path = Path(args.config).resolve()
@@ -149,7 +132,12 @@ def main():
     tag = args.tag or datetime.now().strftime('%Y%m%d_%H%M%S')
     output_root = Path(args.output_root or config.get('output', {}).get('root', '/tmp/opencode/forest-ddsp-training'))
     out = Path(args.output_dir) if args.output_dir else output_root / run_name / f'eval_{tag}'
-    if out.name == 'forest_pilot_v1' or out.resolve() == output_root.resolve() / 'forest_pilot_v1':
+    out_resolved = out.resolve()
+    protected_dirs = {
+        Path('/tmp/opencode/forest-ddsp-training/forest_pilot_v1').resolve(),
+        (output_root / 'forest_pilot_v1').resolve(),
+    }
+    if any(protected == out_resolved or protected in out_resolved.parents for protected in protected_dirs):
         raise SystemExit('Refusing to write directly into forest_pilot_v1; choose a fresh eval_<tag> folder.')
     out.mkdir(parents=True, exist_ok=False)
     render_dir = out / 'renders'
@@ -160,7 +148,14 @@ def main():
         torch.cuda.manual_seed_all(args.seed)
     manifest_path = data.get('manifest', '/tmp/opencode/forest-ddsp-data/forest_manifest_prepared.json')
     normalize_cfg = data.get('normalize', {})
-    gains = compute_recording_gains(manifest_path, data['root'], {**normalize_cfg, 'enabled': True})
+    manifest = json.loads(Path(manifest_path).read_text())
+    excluded, _ = screen_training_segments(
+        manifest, data['root'], data.get('train_splits', ['train']),
+        normalize_cfg.get('max_crest_db'),
+    )
+    gains = compute_recording_gains(
+        manifest_path, data['root'], {**normalize_cfg, 'enabled': True}, excluded
+    )
     if args.norm_from != 'self':
         gains_file = Path(args.norm_from) / 'gains.json'
         if not gains_file.exists():
@@ -171,7 +166,6 @@ def main():
                 gain_db = float(stored[rec]['gain_db'])
                 gains[rec]['gain'] = 10 ** (gain_db / 20)
                 gains[rec]['gain_db'] = gain_db
-    manifest = json.loads(Path(manifest_path).read_text())
     mapping = sound_id_mapping(manifest)
     model = build_forest_model(config)
     ckpt = torch.load(checkpoint, map_location='cpu', weights_only=False)
@@ -187,7 +181,7 @@ def main():
         results = []
         for seg in segs:
             original, rendered, metrics = evaluate_segment(
-                model, seg, config, gains, mapping, device, normalized_model
+                model, seg, config, gains, mapping, device, normalized_model, args.eval_rms_mode
             )
             results.append(metrics)
             rec = seg['freesound_id']
@@ -216,11 +210,15 @@ def main():
         print(f"{split}: {agg}")
     result = {
         'checkpoint': str(checkpoint), 'config': str(config_path), 'run_name': run_name,
-        'norm_from': args.norm_from, 'normalized_model': normalized_model, 'splits': records,
+        'norm_from': args.norm_from, 'normalized_model': normalized_model,
+        'eval_rms_mode': args.eval_rms_mode, 'splits': records,
         'gains': {rec: {k: v for k, v in info.items() if k != 'gain'} for rec, info in gains.items()},
     }
     (out / 'eval_results.json').write_text(json.dumps(result, indent=2))
-    summary = ['Forest DDSP evaluation', f'Checkpoint: {checkpoint}', f'Normalized model: {normalized_model}']
+    summary = [
+        'Forest DDSP evaluation', f'Checkpoint: {checkpoint}',
+        f'Normalized model: {normalized_model}', f'Shared eval RMS mode: {args.eval_rms_mode}',
+    ]
     for split, agg in records.items():
         summary.append(f"{split}: n={agg['n_segments']} loss={agg['loss']:.6g} raw_loss={agg['raw_loss']:.6g} "
                        f"SC={agg['frobenius_spectral_convergence']:.6g} "
