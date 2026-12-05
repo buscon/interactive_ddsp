@@ -55,7 +55,8 @@ class SensorDDSP(nn.Module):
                  swarm_mode='legacy',
                  swarm_depth_buildup=0.0,
                  swarm_depth_power=1.0,
-                 swarm_depth_min=0.0):
+                 swarm_depth_min=0.0,
+                 noise_only=False):
         """
         Args:
             f0_base_hz: list of base f0 per sound ID (len = n_sounds)
@@ -109,6 +110,7 @@ class SensorDDSP(nn.Module):
         self.block_size = block_size
         self.sound_emb_dim = sound_emb_dim
         self.max_f0_octaves = max_f0_octaves
+        self.noise_only = bool(noise_only)
         self.w_mod_spec = 0.0   # v5 experimental losses default OFF (v5 run regressed: val 28.3 > silence 23.2)
         self.w_attack = 0.0
         self.tilt_init = tilt_init
@@ -283,9 +285,12 @@ class SensorDDSP(nn.Module):
         b[1:] = -0.05 * torch.arange(nh).float()
         self.harmonic_head.bias.data.copy_(b)
         
-        # noise_head bias: 2.0 - 0.15*k for k in 0..n_bands-1
+        # Noise-only models start with a non-saturating band-spanning bias.
         nb = self.n_bands
-        self.noise_head.bias.data.copy_(2.0 - 0.15 * torch.arange(nb).float())
+        if self.noise_only:
+            self.noise_head.bias.data.copy_(torch.linspace(2.0, -2.0, nb))
+        else:
+            self.noise_head.bias.data.copy_(2.0 - 0.15 * torch.arange(nb).float())
     
 
     def _load_from_state_dict(self, state_dict, prefix, local_metadata, strict,
@@ -378,7 +383,8 @@ class SensorDDSP(nn.Module):
         mlp_out = self.out_mlp(mlp_in)  # (B, T, hidden)
         
         # Heads
-        harmonic_param = self.harmonic_head(mlp_out)  # (B, T, n_harmonic+1)
+        if not self.noise_only:
+            harmonic_param = self.harmonic_head(mlp_out)  # (B, T, n_harmonic+1)
         noise_param = self.noise_head(mlp_out)        # (B, T, n_bands)
         # V8c: fast-decay touch envelope -> direct additive amp contribution, DELAYED by attack lag
         t_sec_raw = torch.expm1(touch[..., :1].clamp(min=0))          # (B,T,1) seconds in touch
@@ -391,83 +397,88 @@ class SensorDDSP(nn.Module):
                           gate * torch.exp(-t_dc / 0.1),
                           gate * torch.exp(-t_dc / 0.3)], dim=-1)  # (B,T,3)
         fh = self.fast_head(fast)
-        harmonic_param = harmonic_param + fh[..., :self.harmonic_head.out_features]
+        if not self.noise_only:
+            harmonic_param = harmonic_param + fh[..., :self.harmonic_head.out_features]
         noise_param = noise_param + fh[..., self.harmonic_head.out_features:]
-        f0_deviation = self.f0_head(torch.cat([mlp_out, touch_onset, touch, note], dim=-1))  # (B, T, 1)
-        f0_deviation = torch.clamp(f0_deviation, -3.0, 3.0)  # keep tanh out of saturation
-        
-        # Compute f0 per frame
-        # f0 = f0_base[sound_id] * 2^(max_f0_octaves * tanh(f0_deviation))
-        f0_base_sound = self.f0_base[sound_id]  # (B,)
-        f0_base = f0_base_sound.unsqueeze(1).unsqueeze(2)  # (B, 1, 1)
-        # v4: absolute pitch from note input (0 = no touch -> base); residual deviation on top
-        if note is None:
-            note = torch.zeros_like(f0_base)
-        note_f0 = torch.where(note > 0, note, f0_base)  # (B, T, 1)
-        f0 = note_f0 * (2 ** (self.max_f0_octaves * torch.tanh(f0_deviation)))  # (B, T, 1)
-        # v5: hybrid per-sound LFO with base tables + residual embeddings
-        t_ch = touch[..., :1]  # log1p feature for touch detection
-        in_touch = (t_ch > 0).float()  # (B, T, 1)
-        
-        # Per-sound base rate/depth + residual embeddings
-        # lfo_rate_base is (5,) - per-sound scalar
-        # lfo_rate_emb is (5, 1) - per-sound 1-dim embedding
-        # sound_id is (B,) -> indexing gives (B,)
-        rate_base = self.lfo_rate_base[sound_id]  # (B,)
-        rate_emb = self.lfo_rate_emb(sound_id).squeeze(-1)  # (B, 1) -> (B,)
-        rate = rate_base + rate_emb  # (B,), rate in Hz
-        
-        depth_mul_base = self.lfo_depth_mul_base[sound_id]  # (B,)
-        depth_mul_emb = self.lfo_depth_mul_emb(sound_id).squeeze(-1)  # (B,)
-        depth_mul = depth_mul_base + depth_mul_emb  # (B,), multiplicative depth
-        
-        depth_add_base = self.lfo_depth_add_base[sound_id]  # (B,)
-        depth_add_emb = self.lfo_depth_add_emb(sound_id).squeeze(-1)  # (B,)
-        depth_add = depth_add_base + depth_add_emb  # (B,), additive depth (Hz)
-        
-        # V8c: SC-formula vibrato with lagged timer: t_sc = clamp(t_sec - lag, 0) * in_touch
-        # canopy SC: depth_add = clip(0.5*t, 0, 20); rate = 1 + clip(0.3*t, 1, 30)
-        t_sc = (t_sec_raw - lag).clamp(min=0) * in_t                       # (B,T,1)
-        depth_add_t = ((0.5 * t_sc).clamp(max=20.0) + 0.1 * depth_add_emb.view(-1, 1, 1)) * (self.lfo_depth_add_base[sound_id] > 0).float().view(-1, 1, 1)
-        rate_t = 1.0 + (0.3 * t_sc).clamp(1.0, 30.0) + 0.1 * rate_emb.view(-1, 1, 1)  # (B,T,1) Hz
-        phase = torch.cumsum(rate_t.squeeze(-1) / 100.0, dim=1)            # (B,T) cycles, time-varying rate
-        sin_phase = torch.sin(2 * torch.pi * phase).unsqueeze(-1)           # (B,T,1)
+        if not self.noise_only:
+            f0_deviation = self.f0_head(torch.cat([mlp_out, touch_onset, touch, note], dim=-1))  # (B, T, 1)
+            f0_deviation = torch.clamp(f0_deviation, -3.0, 3.0)  # keep tanh out of saturation
 
-        # V9 quad5 envelope (Arm G port): sound ID 2's multiplicative LFO depth ramps over
-        # swarm_depth_buildup seconds of RAW contact time (resets at release).
-        depth_mul = depth_mul.view(-1, 1, 1)                               # (B,1,1)
-        if float(self.swarm_depth_buildup.item()) > 0.0:
-            is_swarm = (sound_id == 2).view(B, 1, 1)
-            t_contact = t_sec_raw * in_t  # raw contact time (B,T,1)
-            if float(self.swarm_depth_power.item()) == 1.0 and float(self.swarm_depth_min.item()) == 0.0:
-                # Legacy linear path (backward compat): scale the full (base + emb) depth
-                envelope = (t_contact / self.swarm_depth_buildup).clamp(0.0, 1.0)
-                depth_mul = torch.where(is_swarm, depth_mul * envelope, depth_mul.expand_as(envelope))
-            else:
-                # Quad path: depth computed DIRECTLY from the base (emb residual excluded),
-                # locked to [d_min, d_max]: sw_depth = d_min + (d_max - d_min) * u**p
-                d_max = depth_mul_base.view(B, 1, 1)  # base depth of ID 2 (0.3 for swarm)
-                u = (t_contact / self.swarm_depth_buildup).clamp(0.0, 1.0)
-                sw_depth = self.swarm_depth_min + (d_max - self.swarm_depth_min) * (u ** self.swarm_depth_power)
-                depth_mul = torch.where(is_swarm, sw_depth, depth_mul.expand_as(sw_depth))
+            # Compute f0 per frame
+            # f0 = f0_base[sound_id] * 2^(max_f0_octaves * tanh(f0_deviation))
+            f0_base_sound = self.f0_base[sound_id]  # (B,)
+            f0_base = f0_base_sound.unsqueeze(1).unsqueeze(2)  # (B, 1, 1)
+            # v4: absolute pitch from note input (0 = no touch -> base); residual deviation on top
+            if note is None:
+                note = torch.zeros_like(f0_base)
+            note_f0 = torch.where(note > 0, note, f0_base)  # (B, T, 1)
+            f0 = note_f0 * (2 ** (self.max_f0_octaves * torch.tanh(f0_deviation)))  # (B, T, 1)
+            # v5: hybrid per-sound LFO with base tables + residual embeddings
+            t_ch = touch[..., :1]  # log1p feature for touch detection
+            in_touch = (t_ch > 0).float()  # (B, T, 1)
 
-        # Hybrid LFO: multiplicative depth + additive FM, gated by in_touch (no wobble before touch)
-        f0 = f0 * (1.0 + in_touch * depth_mul * sin_phase)
-        f0 = f0 + in_touch * depth_add_t * sin_phase
-        
-        # Clamp f0 to valid range to prevent NaN from log2 or overflow
-        f0 = torch.clamp(f0, 20.0, 2000.0)
-        self._last_f0 = f0.detach() if not torch.is_grad_enabled() else f0  # stash for f0 loss
-        
+            # Per-sound base rate/depth + residual embeddings
+            # lfo_rate_base is (5,) - per-sound scalar
+            # lfo_rate_emb is (5, 1) - per-sound 1-dim embedding
+            # sound_id is (B,) -> indexing gives (B,)
+            rate_base = self.lfo_rate_base[sound_id]  # (B,)
+            rate_emb = self.lfo_rate_emb(sound_id).squeeze(-1)  # (B, 1) -> (B,)
+            rate = rate_base + rate_emb  # (B,), rate in Hz
+
+            depth_mul_base = self.lfo_depth_mul_base[sound_id]  # (B,)
+            depth_mul_emb = self.lfo_depth_mul_emb(sound_id).squeeze(-1)  # (B,)
+            depth_mul = depth_mul_base + depth_mul_emb  # (B,), multiplicative depth
+
+            depth_add_base = self.lfo_depth_add_base[sound_id]  # (B,)
+            depth_add_emb = self.lfo_depth_add_emb(sound_id).squeeze(-1)  # (B,)
+            depth_add = depth_add_base + depth_add_emb  # (B,), additive depth (Hz)
+
+            # V8c: SC-formula vibrato with lagged timer: t_sc = clamp(t_sec - lag, 0) * in_touch
+            # canopy SC: depth_add = clip(0.5*t, 0, 20); rate = 1 + clip(0.3*t, 1, 30)
+            t_sc = (t_sec_raw - lag).clamp(min=0) * in_t                       # (B,T,1)
+            depth_add_t = ((0.5 * t_sc).clamp(max=20.0) + 0.1 * depth_add_emb.view(-1, 1, 1)) * (self.lfo_depth_add_base[sound_id] > 0).float().view(-1, 1, 1)
+            rate_t = 1.0 + (0.3 * t_sc).clamp(1.0, 30.0) + 0.1 * rate_emb.view(-1, 1, 1)  # (B,T,1) Hz
+            phase = torch.cumsum(rate_t.squeeze(-1) / 100.0, dim=1)            # (B,T) cycles, time-varying rate
+            sin_phase = torch.sin(2 * torch.pi * phase).unsqueeze(-1)           # (B,T,1)
+
+            # V9 quad5 envelope (Arm G port): sound ID 2's multiplicative LFO depth ramps over
+            # swarm_depth_buildup seconds of RAW contact time (resets at release).
+            depth_mul = depth_mul.view(-1, 1, 1)                               # (B,1,1)
+            if float(self.swarm_depth_buildup.item()) > 0.0:
+                is_swarm = (sound_id == 2).view(B, 1, 1)
+                t_contact = t_sec_raw * in_t  # raw contact time (B,T,1)
+                if float(self.swarm_depth_power.item()) == 1.0 and float(self.swarm_depth_min.item()) == 0.0:
+                    # Legacy linear path (backward compat): scale the full (base + emb) depth
+                    envelope = (t_contact / self.swarm_depth_buildup).clamp(0.0, 1.0)
+                    depth_mul = torch.where(is_swarm, depth_mul * envelope, depth_mul.expand_as(envelope))
+                else:
+                    # Quad path: depth computed DIRECTLY from the base (emb residual excluded),
+                    # locked to [d_min, d_max]: sw_depth = d_min + (d_max - d_min) * u**p
+                    d_max = depth_mul_base.view(B, 1, 1)  # base depth of ID 2 (0.3 for swarm)
+                    u = (t_contact / self.swarm_depth_buildup).clamp(0.0, 1.0)
+                    sw_depth = self.swarm_depth_min + (d_max - self.swarm_depth_min) * (u ** self.swarm_depth_power)
+                    depth_mul = torch.where(is_swarm, sw_depth, depth_mul.expand_as(sw_depth))
+
+            # Hybrid LFO: multiplicative depth + additive FM, gated by in_touch (no wobble before touch)
+            f0 = f0 * (1.0 + in_touch * depth_mul * sin_phase)
+            f0 = f0 + in_touch * depth_add_t * sin_phase
+
+            # Clamp f0 to valid range to prevent NaN from log2 or overflow
+            f0 = torch.clamp(f0, 20.0, 2000.0)
+            self._last_f0 = f0.detach() if not torch.is_grad_enabled() else f0  # stash for f0 loss
+
+        else:
+            self._last_f0 = None  # f0 is not part of noise-only synthesis
         # Apply scale function to harmonic params
-        harmonic_param = scale_function(harmonic_param)
-        total_amp = harmonic_param[..., :1]           # (B, T, 1)
-        amplitudes = harmonic_param[..., 1:]          # (B, T, n_harmonic)
+        if not self.noise_only:
+            harmonic_param = scale_function(harmonic_param)
+            total_amp = harmonic_param[..., :1]           # (B, T, 1)
+            amplitudes = harmonic_param[..., 1:]          # (B, T, n_harmonic)
         
         # Normalise amplitudes
-        amplitudes = remove_above_nyquist(amplitudes, f0, self.sampling_rate)
-        amplitudes = amplitudes / (amplitudes.sum(-1, keepdim=True) + 1e-8)
-        amplitudes = amplitudes * total_amp
+            amplitudes = remove_above_nyquist(amplitudes, f0, self.sampling_rate)
+            amplitudes = amplitudes / (amplitudes.sum(-1, keepdim=True) + 1e-8)
+            amplitudes = amplitudes * total_amp
 
         # Filtered noise
         # noise_param has shape (B, T, n_bands) - one per frame
@@ -478,25 +489,26 @@ class SensorDDSP(nn.Module):
         # Optional additive post-scale_function touch transient bypass
         if self.touch_amp_head_enabled:
             raw = self.touch_amp_proj(torch.cat([fast, emb], dim=-1))
-            t_harm_amp = gate * F.softplus(raw[..., :1])
-            t_harm_dist = F.softmax(raw[..., 1:1 + self.n_harmonic], dim=-1)
-            t_harm = remove_above_nyquist(t_harm_dist * t_harm_amp, f0, self.sampling_rate)
-            amplitudes = amplitudes + t_harm
+            if not self.noise_only:
+                t_harm_amp = gate * F.softplus(raw[..., :1])
+                t_harm_dist = F.softmax(raw[..., 1:1 + self.n_harmonic], dim=-1)
+                t_harm = remove_above_nyquist(t_harm_dist * t_harm_amp, f0, self.sampling_rate)
+                amplitudes = amplitudes + t_harm
             t_noise = gate * F.softplus(raw[..., 1 + self.n_harmonic:])
             noise_scaled = noise_scaled + t_noise
         
         # Upsample to audio rate
-        amplitudes_up = upsample(amplitudes, self.block_size)  # (B, T*block_size, n_harmonic)
-        f0_up = upsample(f0, self.block_size)                  # (B, T*block_size, 1)
-        
-        # Harmonic synthesis
-        harmonic = harmonic_synth(f0_up, amplitudes_up, self.sampling_rate)  # (B, T*block_size, 1)
+        if not self.noise_only:
+            amplitudes_up = upsample(amplitudes, self.block_size)  # (B, T*block_size, n_harmonic)
+            f0_up = upsample(f0, self.block_size)                  # (B, T*block_size, 1)
+            harmonic = harmonic_synth(f0_up, amplitudes_up, self.sampling_rate)  # (B, T*block_size, 1)
         
         # Create impulse responses for each frame
         impulse = amp_to_impulse_response(noise_scaled, self.block_size)  # (B, T, block_size)
         
         # Generate noise (B, T, block_size) - one noise segment per frame
-        noise = torch.rand(B, T, self.block_size, dtype=harmonic.dtype, device=harmonic.device) * 2 - 1
+        dtype = harmonic.dtype if not self.noise_only else noise_scaled.dtype
+        noise = torch.rand(B, T, self.block_size, dtype=dtype, device=noise_scaled.device) * 2 - 1
         
         # Convolve
         noise = fft_convolve(noise, impulse)  # (B, T, block_size)
@@ -504,7 +516,7 @@ class SensorDDSP(nn.Module):
         # Reshape to (B, T*block_size, 1)
         noise = noise.reshape(B, -1, 1)
         
-        signal = harmonic + noise
+        signal = noise if self.noise_only else harmonic + noise
         
         # Reverb
         signal = self.reverb(signal)
