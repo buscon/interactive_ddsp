@@ -1,0 +1,149 @@
+/*
+Sentire live RAVE latent-space adaptation (not the paper's offline reproduction).
+
+The paper maps standardized dataset trajectories to PCA-ranked latent channels.
+Here, live proximity/touch are mapped to the first four decoder inputs instead;
+remaining decoder channels are zero-padded. No author code or weights are bundled.
+
+Configure before loading:
+  ~sentireLatentConfig = (
+    modelPath: "/path/to/nn.ar-compatible-rave.ts",
+    allowSampleRateMismatch: false, // opt in to pitch/speed mismatch
+    idleGate: true,                 // z=0 may decode to audible audio
+    gain: 0.15,                     // clipped to [0, 0.5]
+    bufferSize: nil                 // default max(model minBufferSize, driver blockSize)
+  );
+  "/path/to/sc/sentire_latent.scd".load;
+
+Select \latentContinuous or \latentInstance from Sentire's environment selector.
+*/
+
+(
+var cfg = (~sentireLatentConfig ? ()).copy;
+var server = cfg[\server] ? Server.default;
+var path = cfg[\modelPath] ?? { ~sentireLatentModelPath } ?? { "SENTIRE_LATENT_MODEL_PATH".getenv };
+var key = (cfg[\modelKey] ? \sentireLatentRave).asSymbol;
+var gain = (cfg[\gain] ? 0.15).asFloat.clip(0.0, 0.5);
+var gateEnabled = cfg[\idleGate] ?? { true };
+var zScale = (cfg[\zScale] ? 2.0).asFloat.clip(0.0, 3.0);
+var allowMismatch = cfg[\allowSampleRateMismatch] ? false;
+var onReady = cfg[\onReady];
+
+if (server.serverRunning.not) {
+	Error("sentire_latent: start Sentire and its audio server before loading this file.").throw;
+};
+if (path.isNil or: { path.isKindOf(String).not } or: { path.isEmpty }) {
+	Error("sentire_latent: set modelPath or SENTIRE_LATENT_MODEL_PATH to an nn.ar TorchScript model.").throw;
+};
+path = path.standardizePath;
+if (File.exists(path).not) {
+	Error("sentire_latent: model file not found: %".format(path)).throw;
+};
+
+~sentireLatent = (
+	ready: false, model: nil, environments: IdentityDictionary.new,
+	modelPath: path, modelKey: key, gain: gain, idleGate: gateEnabled
+);
+~sentireLatent[\setGain] = { |value = 0.15|
+	var safe = value.asFloat.clip(0.0, 0.5);
+	~sentireLatent[\gain] = safe;
+	~sentireLatent[\environments].values.do { |env| env.prGetProxies[0].set(\latentGain, safe) };
+	safe
+};
+~sentireLatent[\select] = { |envKey = \latentContinuous|
+	if (g.notNil and: { g.controller.notNil }) {
+		g.controller.soundEnvironmentSelector.selected = envKey.asSymbol;
+	} {
+		Error("sentire_latent: Sentire controller is not initialized.").throw;
+	}
+};
+
+NN.load(key, path, server: server, action: { |model|
+	var decode = model.method(\decode);
+	var nInputs, nOutputs, modelRate, minSize, bufferSize, specs;
+
+	if (decode.isNil) {
+		Error("sentire_latent: model has no \\decode method.").throw;
+	};
+	nInputs = decode.numInputs;
+	nOutputs = decode.numOutputs;
+	modelRate = model.info.sampleRate;
+	minSize = model.info.minBufferSize.max(1);
+	if (nInputs < 1 or: { nOutputs < 1 }) {
+		Error("sentire_latent: invalid decode dimensions % inputs / % outputs.".format(nInputs, nOutputs)).throw;
+	};
+	if (modelRate > 0 and: { modelRate != server.sampleRate }) {
+		if (allowMismatch.not) {
+			"sentire_latent: sample-rate mismatch (% Hz model, % Hz server). Set allowSampleRateMismatch: true to opt in; playback pitch/speed will differ.".format(modelRate, server.sampleRate).warn;
+			Error("sentire_latent: mismatch requires explicit opt-in.").throw;
+		} {
+			"sentire_latent: OPTED IN to sample-rate mismatch (% Hz model vs % Hz server); pitch/speed shift is expected.".format(modelRate, server.sampleRate).warn;
+		};
+	};
+
+	// nn.ar metadata does not expose decode's frame ratio separately. minBufferSize
+	// is the model requirement; also honor the running driver's block size.
+	bufferSize = cfg[\bufferSize] ? minSize.max(server.options.blockSize ? 64);
+	bufferSize = bufferSize.asInteger;
+	if (bufferSize > 0 and: { bufferSize < minSize }) {
+		Error("sentire_latent: bufferSize % is below model minBufferSize %.".format(bufferSize, minSize)).throw;
+	};
+	if (bufferSize > 0 and: { bufferSize < (server.options.blockSize ? 64) }) {
+		Error("sentire_latent: bufferSize % is below server block size.".format(bufferSize)).throw;
+	};
+	if ("OMP_NUM_THREADS".getenv != "1") {
+		"sentire_latent: set OMP_NUM_THREADS=1 (and MKL_NUM_THREADS=1) for predictable inference cost.".warn;
+	};
+	if (nInputs < 4) {
+		"sentire_latent: decoder has only % inputs; live control dims beyond this are omitted.".format(nInputs).warn;
+	};
+	if (nOutputs != 1) {
+		"sentire_latent: decoder has % outputs; only output channel 0 is used.".format(nOutputs).warn;
+	};
+
+	~sentireLatent[\model] = model;
+	specs = [\latentContinuous, \latentInstance];
+	specs.do { |envKey|
+		var env = SentireSoundEnvironment(
+			envKey,
+			source: {
+				var prox = Sanitize.ar(\proximity.ar(0), 0).clip(0, 1).lag(0.08);
+				var touch = Sanitize.ar(\touch.ar(0), 0).clip(0, 1).lag(0.05);
+				var velocity = Slope.ar(prox).clip(-2, 2);
+				var polarity = if (envKey == \latentInstance) {
+					var phase = Phasor.ar(0, (1 - prox).max(0.01) * SampleRate.ir / minSize, 0, 2);
+					Select.ar(phase < 1, [DC.ar(-1), DC.ar(1)])
+				} { DC.ar(1) };
+				var controls = [
+					(prox * 2 - 1) * zScale * polarity,
+					velocity * polarity,
+					touch * zScale,
+					DC.ar(0)
+				];
+				var inputs, decoded, gate;
+				controls = controls.collect { |sig| Sanitize.ar(sig, 0).clip(-3, 3) };
+				inputs = Array.fill(nInputs, { |i| if (i < controls.size) { controls[i] } { DC.ar(0) } });
+				decoded = NN(key, \decode).ar(inputs, bufferSize: bufferSize);
+				decoded = Sanitize.ar(decoded.asArray[0], 0);
+				decoded = LeakDC.ar(decoded);
+				gate = if (gateEnabled) { prox.max(touch).linlin(0.02, 0.12, 0, 1).clip(0, 1).lag(0.08) } { DC.ar(1) };
+				decoded = Limiter.ar((decoded * \latentGain.kr(gain).clip(0, 0.5) * gate).clip2(0.85), 0.85, 0.01);
+				Pan2.ar(decoded, 0)
+			},
+			touchSource: nil,
+			mapping: (
+				proximity: SentireEnvelope([0, 1], \lin, server: server),
+				touch: { \touch.ar(0).clip(0, 1) }
+			),
+			server: server,
+			numChannels: 2
+		);
+		~sentireLatent[\environments][envKey] = env;
+	};
+	~sentireLatent[\ready] = true;
+	"sentire_latent: registered %; decode % in / % out, model rate % Hz, minBufferSize %, bufferSize %.".format(specs, nInputs, nOutputs, modelRate, minSize, bufferSize).postln;
+	if (onReady.notNil) { onReady.value(~sentireLatent) };
+});
+
+~sentireLatent
+)
