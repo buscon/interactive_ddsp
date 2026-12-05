@@ -45,18 +45,24 @@ class FeatureNormalizer:
             raise ValueError("not enough observations for requested ddof")
         mean = array.mean(axis=0)
         scale = array.std(axis=0, ddof=ddof)
+        scale[np.all(array == array[0], axis=0)] = 0.0
         return cls(mean=mean, scale=scale, ddof=ddof)
 
     def transform(self, values: Any) -> np.ndarray:
         array = _finite_array(values)
-        one_row = array.ndim == 1
-        if one_row:
+        one_feature_series = array.ndim == 1 and self.mean.size == 1
+        one_row = array.ndim == 1 and not one_feature_series
+        if one_feature_series:
+            array = array[:, None]
+        elif one_row:
             array = array[None, :]
         if array.ndim != 2 or array.shape[-1] != self.mean.size:
             raise ValueError("feature count does not match fitted statistics")
         result = np.zeros_like(array, dtype=np.float64)
         variable = self.scale != 0
         result[:, variable] = (array[:, variable] - self.mean[variable]) / self.scale[variable]
+        if one_feature_series:
+            return result[:, 0]
         return result[0] if one_row else result
 
     def to_dict(self) -> dict[str, Any]:
@@ -110,7 +116,6 @@ def build_instance_trajectory(
     max_steps: int = 10,
     mode: str = "paper",
     clamp: float | None = None,
-    truncate_half: bool | None = None,
 ) -> np.ndarray:
     """Build one Iris-like trajectory from [petal length, sepal width,
     sepal length, petal width] standardized features.
@@ -121,15 +126,16 @@ def build_instance_trajectory(
     uses Python's ties-to-even ``round`` and flips at sample zero; those are
     explicit implementation adaptations, not claims of exact paper reproduction.
     Notebook observations independently confirm that interval rounding, the
-    sample-zero flip, clamp to +/-3, and half-output truncation were used there.
+    sample-zero flip, clamp to +/-3, and post-decode waveform truncation were
+    used there. This function always returns the full latent trajectory.
     """
     features = _finite_array(standardized_features).reshape(-1)
     if features.size > dimensions:
         raise ValueError("feature count exceeds requested latent dimensions")
     if mode not in {"paper", "notebook"}:
         raise ValueError("mode must be 'paper' or 'notebook'")
-    if not np.isfinite(petal_length):
-        raise ValueError("petal_length must be finite")
+    if not np.isfinite(petal_length) or not 0.0 <= petal_length <= 1.0:
+        raise ValueError("petal_length must be min-max normalized to [0, 1]")
     if max_steps < 1:
         raise ValueError("max_steps must be at least one")
     interval = max(1, round(max_steps * float(petal_length)))
@@ -142,8 +148,7 @@ def build_instance_trajectory(
         if use_clamp <= 0 or not np.isfinite(use_clamp):
             raise ValueError("clamp must be a positive finite value")
         np.clip(latent, -use_clamp, use_clamp, out=latent)
-    use_truncate = (mode == "notebook") if truncate_half is None else truncate_half
-    return latent[..., : max(1, (steps + 1) // 2)] if use_truncate else latent
+    return latent
 
 
 class Decoder(Protocol):
@@ -157,6 +162,9 @@ def decode_trajectory(
     model_dimensions: int | None = None,
     pad_to_model_latent: bool = True,
     seed: int | None = None,
+    truncate_half: bool = False,
+    expected_output_channels: int | None = None,
+    samples_per_step: int | None = None,
 ) -> np.ndarray:
     """Decode a trajectory, optionally zero-padding to a model's input width.
 
@@ -193,6 +201,17 @@ def decode_trajectory(
     result = np.asarray(output)
     if not np.isfinite(result).all():
         raise ValueError("decoder output contains non-finite values")
+    if expected_output_channels is not None or samples_per_step is not None:
+        if result.ndim != 3 or result.shape[0] != 1:
+            raise ValueError("decoder output must have shape (1, output_channels, samples)")
+        if expected_output_channels is not None and result.shape[1] != expected_output_channels:
+            raise ValueError("decoder output channel count disagrees with decode_params")
+        if samples_per_step is not None and result.shape[-1] != latent.shape[-1] * samples_per_step:
+            raise ValueError("decoder output sample count disagrees with decode_params")
+    if truncate_half:
+        if result.ndim < 1 or result.shape[-1] < 2:
+            raise ValueError("decoded waveform is too short to truncate")
+        result = result[..., : round(result.shape[-1] / 2)]
     return result
 
 
@@ -213,4 +232,22 @@ def load_torchscript_decoder(path: str | Path) -> tuple[Any, dict[str, Any]]:
             metadata[attribute] = int(value.item()) if hasattr(value, "item") else int(value)
         except (AttributeError, TypeError, ValueError, RuntimeError):
             pass
+    try:
+        raw_params = getattr(model, "decode_params")
+    except AttributeError:
+        raw_params = None
+    if raw_params is not None:
+        if hasattr(raw_params, "tolist"):
+            raw_params = raw_params.tolist()
+        try:
+            params = [int(value.item()) if hasattr(value, "item") else int(value) for value in raw_params]
+        except (TypeError, ValueError, RuntimeError) as exc:
+            raise ValueError("model decode_params must be a sequence of integers") from exc
+        if len(params) != 4 or any(value <= 0 for value in params):
+            raise ValueError("model decode_params must contain four positive integers")
+        metadata["decode_params"] = params
+        metadata["decode_input_dims"] = params[0]
+        metadata["in_ratio"] = params[1]
+    if "decode_input_dims" not in metadata and "latent_size" not in metadata:
+        raise ValueError("model exposes neither decode_params input width nor latent_size")
     return model, metadata
