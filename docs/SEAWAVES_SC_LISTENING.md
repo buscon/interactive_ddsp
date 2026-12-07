@@ -2,8 +2,9 @@
 
 Standalone, Sentire-free listening patch for the Task-4 RAVE pilot model
 (`step_15000_streaming.ts`, v2 causal, 48 kHz, streaming export of
-`pilot_20261205_162106`). Works on macOS (CoreAudio) and Linux; the model file
-lives OUTSIDE git.
+`pilot_20261205_162106`). Headless-verified on Linux (JACK, TCP 57116); the
+macOS/CoreAudio path is NOT yet tested (see Limitations). The model file lives
+OUTSIDE git.
 
 ## Files (owned by this task)
 
@@ -22,7 +23,7 @@ Copy e.g. from
 ## Usage (interactive sclang, evaluate line by line)
 
 ```supercollider
-"~/Documents/Bamberg/interactive_ddsp/sc/seawaves_standalone.scd".load;
+"~/Documents/Bamberg/interactive_ddsp/sc/seawaves_standalone.scd".standardizePath.load;
 ~seawavesSetup.value;      // boots server at 48 kHz ONLY if not already running; never kills/reboots a running server
 ~seawavesLoad.value;       // async NN.load; validates 4-in/1-out decode at 48 kHz; sets ~seawaves[\ready]
 ~seawavesPlay.value(0.5);  // start: u=0.5, gain 0.1 (conservative default)
@@ -63,6 +64,17 @@ default server is already up, so it never disturbs user sc processes. Checks:
 finite / non-zero RMS / peak <= 0.85 / RMS varies across u, free -> silence,
 clean quit. Results land in `SEAWAVES_TEST_LOG_DIR/results.txt`. Objective
 measurements only — no perceptual claims.
+
+## Limitations
+
+- Headless test evidence is Linux/JACK only (TCP 57116, 48 kHz boot, real model,
+  u sweep, free-silence). The macOS/CoreAudio 48 kHz boot path is UNTESTED —
+  first run on the Mac may need `s.options.sampleRate = 48000; s.reboot;` if the
+  device opens at another rate (the patch reports this and never reboots for you).
+- `"~/...".load` does not expand `~` in SC — always use `.standardizePath.load`.
+- Measurements are objective RMS/peak only; no perceptual claims.
+- Gain 0.1 is deliberately quiet; raise gradually (max 8), the limiter caps
+  peaks at 0.85 but does not guarantee safe perceived volume.
 
 ## Attribution / licenses
 

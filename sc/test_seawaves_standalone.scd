@@ -56,6 +56,14 @@ File.mkdir(~swTestLogDir);
 ~swLog.value("model: " ++ ~swTestModelPath);
 ~swLog.value("port: " ++ ~swTestPort);
 
+// path semantics regression: "~" must expand via standardizePath (String.load does NOT)
+if (("~/Documents".standardizePath == (Platform.userHomeDir +/+ "Documents"))
+	and: { "~/x.scd".standardizePath.contains("~").not }) {
+	~swPass.value("path semantics: standardizePath expands ~ (use .standardizePath.load)");
+} {
+	~swFail.value("path semantics: standardizePath did not expand ~");
+};
+
 // SC 3.13: port lives on the server NetAddr, not on ServerOptions
 ~swTestServer.options.protocol = \tcp;
 ~swTestServer.addr = NetAddr("127.0.0.1", ~swTestPort);
@@ -70,8 +78,9 @@ SynthDef(\swTestMeter, { |in = 0, id = 0|
 
 ~swTestOSC = OSCFunc({ |msg| ~swTestVals.add(msg[3..]) }, '/swmeter');
 
-~seawavesConfig = (modelPath: ~swTestModelPath);
-~swTestScFile.load; // load patch BEFORE use: defines ~seawavesSetup/~seawavesLoad
+~swTestScFile.load; // step 1: load patch (defines ~seawavesSetup/~seawavesLoad)
+// step 3 config set AFTER step 1: must still be honored (load re-reads ~seawavesConfig)
+~seawavesConfig = (modelPath: ~swTestModelPath, gain: 0.1);
 
 Routine {
 	var start = Main.elapsedTime;
@@ -105,6 +114,11 @@ Routine {
 		if (~seawaves[\ready].not) {
 			~swFail.value("model did not become ready in 90 s");
 		} {
+			if (~seawaves[\modelPath] != ~swTestModelPath.standardizePath) {
+				~swFail.value("config override timing: ~seawaves[\modelPath]=% != configured %".format(~seawaves[\modelPath], ~swTestModelPath));
+			} {
+				~swPass.value("config override timing: step-3 ~seawavesConfig honored (modelPath=%)".format(~seawaves[\modelPath]));
+			};
 			dec = ~seawaves[\model].method(\decode);
 			~swPass.value("model ready: decode % in / % out, model rate %, bufferSize %".format(
 				dec.numInputs, dec.numOutputs, ~seawaves[\model].info.sampleRate, ~seawaves[\bufferSize]));
@@ -115,7 +129,7 @@ Routine {
 				~swFail.value("model sampleRate % != 48000".format(~seawaves[\model].info.sampleRate));
 			};
 
-			bus = Bus.audio(~swTestServer, 1);
+			bus = Bus.audio(~swTestServer, 2);
 			~seawavesPlay.value(0.0, 0.1, bus.index); // conservative gain 0.1 as shipped
 			if (~seawaves[\synth].isNil) { ~swFail.value("play did not create a synth") };
 			~swTestServer.sync;

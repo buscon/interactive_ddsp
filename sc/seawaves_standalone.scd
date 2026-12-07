@@ -21,7 +21,7 @@ Attribution / licenses:
 Usage — evaluate line by line in an interactive sclang (never kills your session;
 there is intentionally no 0.exit / server kill anywhere in this file):
 
-  "~/Documents/Bamberg/interactive_ddsp/sc/seawaves_standalone.scd".load; // 1. define interface
+  "~/Documents/Bamberg/interactive_ddsp/sc/seawaves_standalone.scd".standardizePath.load; // 1. define interface (standardizePath expands ~ on Mac)
   ~seawavesSetup.value;    // 2. SETUP: boot server at 48 kHz only if not already running
   ~seawavesLoad.value;     // 3. LOAD: async NN.load + SynthDef; sets ~seawaves[\ready]
   ~seawavesPlay.value(0.5); // 4. START: u=0.5, conservative initial gain 0.1 (max 8)
@@ -84,12 +84,21 @@ var zBase = [-0.2328, -0.3741, -1.6585]; // train mean of latent dims 1..3
 // 3. LOAD — asynchronous NN.load; the action callback body runs in a fork so
 // s.sync is legal; ~seawaves[\ready] is set only after validation + s.sync.
 ~seawaves[\load] = {
-	if (path.isNil or: { path.isKindOf(String).not } or: { path.isEmpty }) {
+	// Re-read ~seawavesConfig at CALL time (falling back to the values captured
+	// when this file was loaded), so the config works both before step 1
+	// (".standardizePath.load") and before step 3 (~seawavesLoad.value).
+	var cfgNow = (~seawavesConfig ? ()).copy;
+	var effPath = (cfgNow[\modelPath] ?? { "SEAWAVES_MODEL_PATH".getenv }) ?? { path };
+	var effGain = (cfgNow[\gain] ? gain).asFloat.clip(0.0, maxGain);
+	var effDriver = (cfgNow[\driverBlockSize] ? driverBlockSize).asInteger;
+	var effBuffer = cfgNow[\bufferSize];
+	var effOnReady = cfgNow[\onReady] ? onReady;
+	if (effPath.isNil or: { effPath.isKindOf(String).not } or: { effPath.isEmpty }) {
 		Error("seawaves: set ~seawavesConfig.modelPath or SEAWAVES_MODEL_PATH to the .ts model").throw;
 	};
-	path = path.standardizePath;
-	if (File.exists(path).not) {
-		Error("seawaves: model file not found: % (expected default: %)".format(path, defaultPath)).throw;
+	effPath = effPath.standardizePath;
+	if (File.exists(effPath).not) {
+		Error("seawaves: model file not found: % (expected default: %)".format(effPath, defaultPath)).throw;
 	};
 	if (server.serverRunning.not) {
 		Error("seawaves: server not running — evaluate ~seawavesSetup.value first").throw;
@@ -97,8 +106,9 @@ var zBase = [-0.2328, -0.3741, -1.6585]; // train mean of latent dims 1..3
 	if (server.sampleRate != 48000) {
 		Error("seawaves: server is % Hz, model requires 48000 Hz — fix manually (see setup error above)".format(server.sampleRate)).throw;
 	};
-	~seawaves[\modelPath] = path;
-	NN.load(key, path, server: server, action: { |model|
+	~seawaves[\modelPath] = effPath;
+	~seawaves[\gain] = effGain;
+	NN.load(key, effPath, server: server, action: { |model|
 		fork {
 			var decode = model.method(\decode);
 			var nIn, nOut, modelRate, minSize, bufferSize;
@@ -118,7 +128,7 @@ var zBase = [-0.2328, -0.3741, -1.6585]; // train mean of latent dims 1..3
 			};
 			// nn.ar metadata does not expose the driver callback size;
 			// bufferSize = max(model minimum, configured driver block).
-			bufferSize = (cfg[\bufferSize] ? minSize.max(driverBlockSize)).asInteger;
+			bufferSize = (effBuffer ? minSize.max(effDriver)).asInteger;
 			if (bufferSize < minSize) {
 				Error("seawaves: bufferSize % < minBufferSize %".format(bufferSize, minSize)).throw;
 			};
@@ -138,7 +148,7 @@ var zBase = [-0.2328, -0.3741, -1.6585]; // train mean of latent dims 1..3
 			~seawaves[\bufferSize] = bufferSize;
 			~seawaves[\ready] = true;
 			"seawaves: ready — decode % in / % out, model % Hz, server % Hz, bufferSize %".format(nIn, nOut, modelRate, server.sampleRate, bufferSize).postln;
-			if (onReady.notNil) { onReady.value(~seawaves) };
+			if (effOnReady.notNil) { effOnReady.value(~seawaves) };
 		}
 	});
 };
