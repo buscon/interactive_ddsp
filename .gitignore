@@ -6,6 +6,7 @@ __pycache__/
 # generated data, training runs and renders (large, reproducible)
 preprocessed/
 runs/
+models/
 out.wav
 generated.wav
 my_drive_cycle.csv
