@@ -33,3 +33,9 @@ stage*/
 *.npy
 *.pth
 !docs/**
+
+# graphify
+graphify-out/cache/
+graphify-out/.graphify_*
+graphify-out/manifest.json
+graphify-out/graph.html
