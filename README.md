@@ -4,6 +4,16 @@ Training pipeline for DDSP models with N arbitrary control channels from paired-
 
 ---
 
+## 🤝 For Collaborators
+
+**Start here:**
+- **[Handover & Release Notes](docs/COLLAB_PIPELINE_RELEASE.md)** — What's ready, how to use it
+- **[Paired-Take v1 Spec](docs/paired_take_v1.md)** — Data format specification
+
+**Quick Start:** See the [Quick Start](#quick-start) section below for step-by-step instructions.
+
+---
+
 ## Overview
 
 This pipeline trains a differentiable digital signal processing (DDSP) model that synthesizes audio from N control channels (e.g., touch time, proximity, pitch) extracted from paired sensor/audio recordings.
