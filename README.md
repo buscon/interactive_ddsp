@@ -7,8 +7,11 @@ Training pipeline for DDSP models with N arbitrary control channels from paired-
 ## 🤝 For Collaborators
 
 **Start here:**
-- **[Handover & Release Notes](docs/COLLAB_PIPELINE_RELEASE.md)** — What's ready, how to use it
+- **[DDSP Pipeline Handover](docs/DDSP_PIPELINE_HANDOVER.md)** — Complete usage guide with quick start
+- **[Handover Summary](HANDOVER_SUMMARY.md)** — One-page quick reference
+- **[Release Notes](docs/COLLAB_PIPELINE_RELEASE.md)** — v1.0-collab what's ready
 - **[Paired-Take v1 Spec](docs/paired_take_v1.md)** — Data format specification
+- **[RAVE Findings](docs/RAVE_FINDINGS_2026-12-08.md)** — Why DDSP over RAVE for field recordings
 
 **Quick Start:** See the [Quick Start](#quick-start) section below for step-by-step instructions.
 

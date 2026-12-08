@@ -2,10 +2,15 @@
 
 ## Handover Documents (for Collaborators)
 
+**Start here:**
+
 | File | Description |
 |------|-------------|
-| [`COLLAB_PIPELINE_RELEASE.md`](COLLAB_PIPELINE_RELEASE.md) | **v1.0-collab release notes** — pipeline overview, what's ready for use |
-| [`paired_take_v1.md`](paired_take_v1.md) | **Paired-take v1 format spec** — data alignment contract, manifest schema |
+| [`DDSP_PIPELINE_HANDOVER.md`](DDSP_PIPELINE_HANDOVER.md) | **Complete usage guide** — Quick start, architecture, training, troubleshooting |
+| [`HANDOVER_SUMMARY.md`](../HANDOVER_SUMMARY.md) | **Quick reference** — One-page summary for collaborators |
+| [`COLLAB_PIPELINE_RELEASE.md`](COLLAB_PIPELINE_RELEASE.md) | **v1.0-collab release notes** — What's ready, how to use it |
+| [`paired_take_v1.md`](paired_take_v1.md) | **Paired-take v1 format spec** — Data alignment contract, manifest schema |
+| [`RAVE_FINDINGS_2026-12-08.md`](RAVE_FINDINGS_2026-12-08.md) | **RAVE investigation** — Why DDSP is recommended over RAVE for field recordings |
 
 ## Archive
 
