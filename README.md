@@ -1,96 +1,300 @@
-# engine-ddsp
+# Generic Multi-Control DDSP
 
-A standalone DDSP-style synthesizer conditioned on RPM and torque instead
-of pitch and loudness. It's self-contained on purpose: no cloned
-third-party repo to patch, no unrelated dependencies (no `crepe`, no
-TensorFlow, no Flask, no `gin`/`absl`).
+Training pipeline for DDSP models with N arbitrary control channels from paired-take aligned data.
 
-The only borrowed code is `engine_ddsp/synth.py` -- nine generic PyTorch
-functions (the harmonic oscillator, the filtered-noise synthesizer, the
-multi-resolution spectral loss) adapted with attribution from
-[acids-ircam/ddsp_pytorch](https://github.com/acids-ircam/ddsp_pytorch)
-(MIT License). Everything that pulled in `crepe`/TensorFlow in the
-original repo (its audio-based pitch/loudness extraction) is left out
-entirely, since RPM and torque replace that role directly.
+---
 
-## How it works
+## Overview
 
-Standard DDSP extracts pitch (f0) and loudness from audio and feeds those
-two numbers per frame into a decoder network that predicts synthesizer
-parameters. Here, instead of extracting anything, RPM converts directly to
-the engine's firing frequency (an f0 in exactly the sense DDSP already
-uses), and RPM + torque condition the decoder the way loudness used to.
-Mono audio is only ever the *training target* -- at generation time you
-need just an RPM/torque curve, no audio at all.
+This pipeline trains a differentiable digital signal processing (DDSP) model that synthesizes audio from N control channels (e.g., touch time, proximity, pitch) extracted from paired sensor/audio recordings.
 
-## Install
+**Key features:**
+- Generic architecture: accepts any number of control channels (not hardcoded to f0/rpm/torque)
+- Paired-take v1 format: portable aligned data with clock verification
+- Sound conditioning: embedding-based conditioning for multiple sounds
+- Multi-scale spectral loss: reconstruction across multiple FFT resolutions
+- Masked training: optional exclusion of invalid frames from alignment
+
+---
+
+## Project Structure
 
 ```
-python -m venv .venv && source .venv/bin/activate    # or reuse an existing venv
-pip install -r requirements.txt
+.
+├── engine_ddsp/          # Core modules
+│   ├── generic_ddsp.py   # Model architecture
+│   ├── paired_data.py    # Dataset loader
+│   ├── paired_take.py    # Alignment validator
+│   └── synth.py          # Synthesis utilities
+├── train_paired_ddsp.py  # Training script
+├── prepare_paired_take.py # Data alignment CLI
+├── config_paired_v1.yaml # Training configuration
+├── example_manifest.json # Example alignment manifest
+├── sc/                   # SuperCollider code for data recording
+├── tests/                # Unit and integration tests
+├── docs/                 # Documentation
+└── archive/              # Legacy code and data (v5-v9)
 ```
 
-If you're reusing the venv from a torch install you already fought hard to
-get working for a specific GPU/CUDA version, just skip installing `torch`
-from this file and leave your existing one in place -- nothing else here
-cares which torch build you have, only that it works.
+---
 
-## Usage
+## Quick Start
 
-1. Edit `config.yaml`: `data_location`/`extension` for your files,
-   `sampling_rate` (must match your files' real rate), `audio_channels` /
-   `rpm_channel` / `torque_channel`, and `cylinders` / `strokes_per_cycle`
-   for the RPM-to-firing-frequency formula. `signal_length` must stay an
-   exact multiple of `block_size`.
+### 1. Prepare Paired-Take Data
 
-2. Preprocess:
-   ```
-   python preprocess.py --config config.yaml
-   ```
+Use Task 1's `prepare_paired_take.py` to align raw recordings:
 
-3. Sanity-check before committing to a long run:
-   ```python
-   import numpy as np
-   f0 = np.load("preprocessed/f0.npy")
-   rpm = np.load("preprocessed/rpm.npy")
-   print(f0.min(), f0.max(), rpm.min(), rpm.max())
-   ```
-   Values should look like plausible engine numbers, not all zero or NaN.
+```bash
+python3 prepare_paired_take.py \
+  --manifest /path/to/take.yaml \
+  --out /path/to/paired-takes/sound_0_curve_001
+```
 
-4. Train:
-   ```
-   python train.py --config config.yaml --name my_engine --steps 500000
-   ```
-   Watch it with `tensorboard --logdir runs`; `runs/my_engine/eval_*.wav`
-   interleaves real vs. reconstructed audio every 10 epochs.
+Each output directory contains:
+- `aligned_controls.npz` — control matrix and validity mask
+- `alignment_manifest.json` — metadata and channel definitions
+- `audio.wav` — mono 48kHz PCM audio
 
-5. Generate from an RPM/torque curve alone, once trained:
-   ```
-   python generate.py --config runs/my_engine/config.yaml \
-       --ckpt runs/my_engine/state.pth --curve my_drive_cycle.csv --out out.wav
-   ```
-   `my_drive_cycle.csv` needs `rpm,torque` columns at the control rate
-   (`sampling_rate / block_size` -- 100 Hz with the config defaults).
+### 2. Configure Training
 
-## Verify the firing-order formula
+Edit `config_paired_v1.yaml`:
 
-`f0 = (rpm / 60) * (cylinders / strokes_per_cycle)` is the standard
-formula, but the constant depends on cylinder count and 2- vs 4-stroke.
-Before trusting it through a long training run, plot a spectrogram of a
-steady-RPM segment and confirm the harmonic comb lines up with the
-predicted f0 (an order-tracking check).
+```yaml
+data:
+  root: /path/to/paired-takes
+  chunk_s: 10.0
 
-## If your real sound has structure this doesn't capture
+model:
+  n_sounds: 5
+  hidden_size: 512
+  n_harmonic: 100
+  n_bands: 65
 
-Turbo whine, strong non-order-locked resonances, and similar effects sit
-outside what a harmonic+noise model captures well. The natural next step
-is an auxiliary loss term supervising energy at the expected engine-order
-harmonic bins -- see "Physics-Informed Neural Engine Sound Modeling with
-Differentiable Pulse-Train Synthesis" (arXiv 2603.09391), which reports a
-real improvement in harmonic reconstruction from exactly this.
+train:
+  batch: 8
+  lr_start: 1.0e-3
+  steps: 2000
+```
 
-## License note
+### 3. Train
 
-`engine_ddsp/synth.py` carries forward the MIT license of the code it's
-adapted from (acids-ircam/ddsp_pytorch, Copyright (c) Antoine Caillon).
-Everything else in this package is original.
+```bash
+python3 train_paired_ddsp.py \
+  --config config_paired_v1.yaml \
+  --name my_first_run \
+  --root runs/paired_ddsp \
+  --steps 4000 \
+  --batch 8
+```
+
+### 4. Monitor
+
+```bash
+tensorboard --logdir runs/paired_ddsp/my_first_run
+```
+
+---
+
+## Configuration Reference
+
+### Data Section
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `root` | str | — | Directory containing paired-take subdirs |
+| `chunk_s` | float | 10.0 | Chunk duration in seconds |
+| `train_sounds` | list\|null | null | Sound names for training (null = all) |
+| `val_sounds` | list\|null | null | Sound names for validation |
+| `train_curves` | list\|null | null | Curve IDs for training |
+| `val_curves` | list\|null | null | Curve IDs for validation |
+
+### Model Section
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `n_sounds` | int | 5 | Number of sound embeddings |
+| `hidden_size` | int | 512 | MLP/GRU hidden dimension |
+| `n_harmonic` | int | 100 | Number of harmonic partials |
+| `n_bands` | int | 65 | Noise filter bands |
+| `sampling_rate` | int | 48000 | Audio sample rate (Hz) |
+| `block_size` | int | 480 | Synthesis block size (samples) |
+| `sound_emb_dim` | int | 16 | Sound embedding dimension |
+| `n_controls` | int\|null | null | Control channels (auto-detected) |
+
+### Loss Section
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `scales` | list[int] | [4096, 2048, ...] | FFT sizes for multiscale loss |
+| `overlap` | float | 0.75 | STFT overlap (0-1) |
+
+### Train Section
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `batch` | int | 8 | Batch size |
+| `lr_start` | float | 1e-3 | Initial learning rate |
+| `lr_end` | float | 1e-4 | Final learning rate (cosine decay) |
+| `steps` | int | 2000 | Total training steps |
+| `seed` | int | 0 | Random seed |
+| `eval_every` | int | 250 | Evaluation frequency |
+| `save_every` | int | 250 | Checkpoint frequency |
+| `max_grad_norm` | float | 5.0 | Gradient clipping threshold |
+
+---
+
+## Manifest Schema
+
+The `alignment_manifest.json` follows the paired-take v1 format:
+
+```json
+{
+  "schema_version": "paired_take_aligned_v1",
+  "profile": "mono_48k_100hz_v1",
+  "take_id": "sound_0_curve_001",
+  "split": "train",
+  
+  "channels": [
+    {
+      "name": "touch_time",
+      "osc_address": "/touch/time",
+      "osc_arg_index": 0
+    }
+  ],
+  
+  "clock": {
+    "mapping": "affine",
+    "anchors": [...],
+    "slope_samples_per_us": 0.048,
+    "intercept_samples": 0.0
+  },
+  
+  "audio_sample_bounds": {"start": 0, "end": 48000},
+  "validity": {"per_channel": {...}}
+}
+```
+
+**Required fields:**
+- `schema_version`: Must be `paired_take_aligned_v1`
+- `profile`: Must be `mono_48k_100hz_v1`
+- `channels`: List of control channel definitions
+- `clock`: Timing relationship between control and audio
+- `audio_sample_bounds`: Valid audio sample range
+
+See `example_manifest.json` for a complete example.
+
+---
+
+## CLI Options
+
+```
+usage: train_paired_ddsp.py [-h] [--config CONFIG] [--name NAME] 
+                            [--root ROOT] [--steps STEPS] [--batch BATCH]
+                            [--lr LR] [--eval_every EVAL_EVERY] 
+                            [--seed SEED] [--resume RESUME]
+
+optional arguments:
+  --config CONFIG       Config YAML path (default: config_paired_v1.yaml)
+  --name NAME           Run name (default: paired_ddsp)
+  --root ROOT           Runs directory (default: runs/paired_ddsp)
+  --steps STEPS         Override training steps
+  --batch BATCH         Override batch size
+  --lr LR               Override learning rate
+  --eval_every N        Override eval frequency
+  --seed N              Override random seed
+  --resume PATH         Resume from checkpoint
+  --no_mask_loss        Disable masked loss
+```
+
+---
+
+## Output Files
+
+After training, the run directory contains:
+
+| File | Description |
+|------|-------------|
+| `config.yaml` | Config copy with metadata |
+| `events.out.tfevents.*` | TensorBoard logs |
+| `train_log.csv` | Step-by-step metrics |
+| `log.json` | Final summary |
+| `checkpoint_XXXXXX.pt` | Periodic checkpoints |
+| `best.pt` | Best validation loss |
+| `final.pt` | Final model state |
+
+**Checkpoint format:**
+```python
+{
+  "model_state_dict": {...},
+  "optimizer_state_dict": {...},
+  "step": 2000,
+  "best_val_loss": 0.456,
+  "config": {...}
+}
+```
+
+---
+
+## Architecture
+
+```
+controls (B, T, N) ─┬─► [MLP] ─┐
+                    ├─► [MLP] ─┤
+                    ├─► [MLP] ─┼─► concat ─► [GRU] ─► [MLP] ─┬─► [Linear] ─► harmonics
+sound_id (B,) ─────► [Embed] ─┘                              ├─► [Linear] ─► noise
+                                                              └─► [Reverb] ─► output
+```
+
+- **Per-channel MLPs**: Each control channel encoded separately (1 → hidden_size)
+- **Sound embedding**: Learned embedding for each sound identity
+- **GRU**: Processes concatenated controls + sound embedding
+- **Output MLP**: Projects to harmonic amplitudes and noise bands
+- **Harmonic synth**: Additive synthesis with pseudo-f0 from control activation
+- **Noise synth**: FFT convolution with learned FIR filters
+- **Reverb**: Learned impulse response for spatial resonance
+
+---
+
+## Troubleshooting
+
+### "Profile mismatch" error
+Ensure your `alignment_manifest.json` has `"profile": "mono_48k_100hz_v1"`.
+
+### "Channel count mismatch" error
+The number of channels in the manifest must match the npz file. Re-run `prepare_paired_take.py`.
+
+### NaN/Inf loss
+- Reduce learning rate (`--lr 1e-4`)
+- Check for invalid audio files (silence, clipping)
+- Verify control values are normalized
+
+### OOM (out of memory)
+- Reduce batch size (`--batch 4`)
+- Reduce chunk duration (`chunk_s: 5.0`)
+- Use gradient accumulation
+
+---
+
+## Related Files
+
+| File | Description |
+|------|-------------|
+| `train_paired_ddsp.py` | Training script (Task 2.3) |
+| `engine_ddsp/generic_ddsp.py` | Model architecture (Task 2.2) |
+| `engine_ddsp/paired_data.py` | Dataset loader (Task 2.1) |
+| `engine_ddsp/paired_take.py` | Alignment validator (Task 1) |
+| `prepare_paired_take.py` | Data alignment CLI (Task 1) |
+| `config_paired_v1.yaml` | Training configuration |
+| `example_manifest.json` | Example alignment manifest |
+
+---
+
+## Repository Organization
+
+- **`engine_ddsp/`** — Core Python modules for the paired-DDSP pipeline
+- **`sc/`** — SuperCollider code for sensor data recording and testing
+- **`tests/`** — Unit and integration tests
+- **`docs/`** — Documentation (current and archived)
+- **`archive/`** — Legacy code, configs, and data from v5-v9 experiments
+
+See [`docs/README.md`](docs/README.md) for documentation index and [`archive/README.md`](archive/README.md) for archived materials.
