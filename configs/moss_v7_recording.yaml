@@ -1,0 +1,208 @@
+# =============================================================================
+# mossAndMist v7 Recording Configuration
+# =============================================================================
+#
+# Recording configuration for mossAndMist dataset (v7 13-channel format)
+# Matches forestPad v7 structure: 20 curves x 60s, 13 channels, 48 kHz
+#
+# Usage:
+#   1. Load patch: /home/marcello/sentire/Sounds/05_moss_and_mist.scd
+#   2. Boot Sentire (main.scd or main-headless.scd)
+#   3. Run recorder with this config
+#
+# IMPORTANT: This config prepares for recording only.
+# - Moss safeguard is UNCALIBRATED (fail-closed)
+# - Recording is permitted; dataset ACCEPTANCE is blocked until calibration
+# - harmonicSwarm decision must be resolved first (7 legacy failures)
+#
+# =============================================================================
+
+recording:
+  # Sound environment key (must match SentireSoundEnvironment name)
+  sound_key: \mossAndMist
+  
+  # Sound display name (used in file names)
+  sound_name: "05_moss_and_mist"
+  
+  # Patch file path (for SHA verification)
+  patch_path: /home/marcello/sentire/Sounds/05_moss_and_mist.scd
+
+# -----------------------------------------------------------------------------
+# Recording Parameters (matches forestPad v7)
+# -----------------------------------------------------------------------------
+parameters:
+  # Number of unique proximity curves
+  n_curves: 20
+  
+  # Duration per curve (seconds)
+  curve_dur_s: 60
+  
+  # Audio sample rate (Hz)
+  sample_rate: 48000
+  
+  # Number of audio channels
+  channels: 13
+  
+  # Channel layout (13-channel v7 format):
+  #   0,1  - master L/R
+  #   2,3  - sound environment L/R (before effects)
+  #   4,5  - continuous layer L/R
+  #   6,7  - touch layer L/R
+  #   8    - sensor (customSignal 0..1)
+  #   9    - touch gate (0/1)
+  #   10   - root frequency (Hz)
+  #   11   - mapped proximity
+  #   12   - timer (seconds in touch)
+  
+  # Control rate (sensor values per second)
+  control_rate: 100
+  
+  # Recording segments (seconds)
+  settle_s: 4          # Signal held at 0 before curve starts
+  lead_s: 1            # Recorded before curve starts
+  tail_s: 5            # Recorded after curve ends
+  
+  # Touch parameters
+  touch_rise_s: 0.1    # Time to go from 0 to 1 (and back)
+  threshold_touch: 0.98 # Touch event threshold
+  
+  # Probe block structure (first ~10s of each curve)
+  # rest 3.5, touch_from0 0.5, rest 2.5, touch_from0 1.5, rest 2.5
+  # then: touch_from_level (even curves) or step_no_touch (odd curves)
+  
+  # Random part (after probe)
+  # Holds, ramps (<=0.95), touches (short 0.3-3s, long 5-40s, p_long 0.5)
+  # Minimum 2 random touches per curve
+  # Val/test splits also require >= 1 hold >= 5s
+  
+  # Silence check
+  # Peak of ch0-3 in 2.5s window at first probe touch
+  # < 0.001 is silent; abort after 2 consecutive silent takes
+  
+  # Server assertions
+  server_latency_s: 0.4  # Asserted before recording
+
+# -----------------------------------------------------------------------------
+# Curve Seeds (baseSeed + curve_number + 100 * attempt)
+# -----------------------------------------------------------------------------
+# curve_001: 3101 (train, random_first)
+# curve_002: 3502 (train, probe_first)
+# curve_003: 3003 (train, random_first)
+# curve_004: 3004 (val, probe_first)
+# curve_005: 3005 (train, random_first)
+# curve_006: 3006 (train, probe_first)
+# curve_007: 3007 (test, random_first)
+# curve_008: 3008 (train, probe_first)
+# curve_009: 3109 (train, random_first)
+# curve_010: 3010 (train, probe_first)
+# curve_011: 3111 (val, random_first)
+# curve_012: 3012 (train, probe_first)
+# curve_013: 3013 (train, random_first)
+# curve_014: 3014 (test, probe_first)
+# curve_015: 3015 (train, random_first)
+# curve_016: 3016 (train, probe_first)
+# curve_017: 3117 (val, random_first)
+# curve_018: 3018 (train, probe_first)
+# curve_019: 3119 (train, random_first)
+# curve_020: 3020 (test, probe_first)
+
+seeds:
+  base_seed: 3000
+  # Formula: seed = baseSeed + curveNumber + 100 * attempt
+  # attempt=0 for first recording, increment on re-recording
+  
+  # Split assignment (matches forestPad v7)
+  val_curves: ["004", "011", "017"]
+  test_curves: ["007", "014", "020"]
+  # train = all others (14 curves)
+
+# -----------------------------------------------------------------------------
+# Output Configuration
+# -----------------------------------------------------------------------------
+output:
+  # Base folder for recordings
+  # Recommended: /home/marcello/sentire/Recordings/Dataset_v7_13ch_mossAndMist_YYYYMMDD/
+  base_folder: /home/marcello/sentire/Recordings
+  
+  # File naming pattern
+  # {sound_name}_curve_{curve_number}.aiff
+  # Example: 05_moss_and_mist_curve_001.aiff
+  
+  # Sidecar JSON (per take)
+  # {sound_name}_curve_{curve_number}.json
+  # Contains: channels, split, rangeScale, curve_hash, sound_file, sound_file_sha256
+  
+  # Manifest file: manifest.csv
+  # Columns: sound, proximity_curve, file, proximity_curve_file, proximity_curve_start_s, duration_s
+  
+  # Events file: events.csv
+  # Columns: sound, proximity_curve, file, event, time_s
+  
+  # Dataset info: dataset_info.txt
+  # Contains: version, sample rate, channels, seeds, parameters, patch SHA
+  
+  # Proximity curves: proximity_curves/proximity_curve_XXX.csv
+  # Columns: time_s, sensor (0..1 at controlRate)
+  
+  # Audio format: AIFF float, 13 channels
+  
+  # Master peak limit: <= 0.966 (Limiter.ar(0.966) in recorder)
+
+# -----------------------------------------------------------------------------
+# Moss Safeguard Status
+# -----------------------------------------------------------------------------
+# 
+# SAFEGUARD: FAIL-CLOSED (UNCALIBRATED)
+# 
+# The moss diagnostic (orch/moss-evidence, 50e9ed8) is integrated but NOT CALIBRATED.
+# 
+# What this means:
+# - Recording: PERMITTED (safeguard does not block recording)
+# - Acceptance: BLOCKED (dataset cannot be accepted until calibration)
+# - Diagnostic: Provisional threshold -40 dB for stereo-power ratio (k=13..36 vs k=1..4)
+# - Status: User must review and approve before dataset acceptance
+# 
+# Known issues:
+# - Resonant noise can qualify as low-harmonic reference (false positive risk)
+# - No ground-truth v7 hum/breeze stems for validation
+# - Threshold is provisional; actual audibility not established
+# 
+# Verification:
+# - Run: python sc/verify_dataset_v7.py <dataset_folder>
+# - Expect: "mossAndMist: UNCALIBRATED - acceptance withheld"
+# - Exit code: Non-zero (fail-closed by design)
+#
+# =============================================================================
+
+moss_safeguard:
+  status: uncalibrated
+  fail_closed: true
+  recording_permitted: true
+  acceptance_blocked: true
+  diagnostic_threshold_db: -40  # provisional, uncalibrated
+  commit: 50e9ed83f394133450fde41f91b036eb7339126c
+  notes: >
+    Moss safeguard integrated but uncalibrated. Recording is permitted for data
+    collection, but dataset acceptance requires user review and calibration.
+    Diagnostic measures stereo-power ratio (upper harmonics k=13..36 vs lower k=1..4)
+    on selected frames. Resonant noise can trigger false positives.
+
+# -----------------------------------------------------------------------------
+# Prerequisites Checklist
+# -----------------------------------------------------------------------------
+# See docs/MOSS_RECORDING_CHECKLIST.md for complete checklist
+
+prerequisites:
+  harmonicSwarm_decision: BLOCKED  # 7 legacy failures must be resolved first
+  moss_calibration: PENDING  # User review required
+  patch_verified: PENDING  # Load and verify before recording
+  recorder_ready: true  # sc/record_dataset_v7.scd or equivalent
+
+# =============================================================================
+# Estimated Recording Time
+# =============================================================================
+# 20 curves x 60s = 1200s = 20 minutes of audio
+# With settle/lead/tail overhead: ~22 minutes total
+# File size estimate: ~165 MB per take (13 ch, 48 kHz, float32, 66s)
+# Total dataset: ~3.3 GB (20 takes)
+# =============================================================================
