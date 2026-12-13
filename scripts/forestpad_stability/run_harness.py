@@ -451,7 +451,7 @@ def execute(args: argparse.Namespace, out_dir: Path) -> tuple[int, dict]:
                         scsynth_identity = _capture_scsynth_identity(
                             candidate, port, sclang_identity["session_id"]
                         )
-        except (OSError, ValueError, TypeError) as exc:
+        except Exception as exc:
             details["metadata_cleanup_error"] = f"{type(exc).__name__}: {exc}"
         cleanup_errors = (
             [f"could not verify cleanup metadata: {details['metadata_cleanup_error']}"]

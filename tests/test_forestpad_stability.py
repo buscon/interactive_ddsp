@@ -596,8 +596,12 @@ def _run_report_case(tmp_path, monkeypatch, capsys, *, sclang_cleanup=True,
         elif capture_ok is False:
             sf.write(out / "capture.wav", np.zeros((32, 2), dtype=np.float32),
                      48000, subtype="FLOAT")
-        meta = [] if metadata == "array" else {"server_pid": server["pid"]}
-        (out / "meta.json").write_text(json.dumps(meta))
+        meta_path = out / "meta.json"
+        if metadata == "deep":
+            meta_path.write_text("[" * 10000 + "0" + "]" * 10000)
+        else:
+            meta = [] if metadata == "array" else {"server_pid": server["pid"]}
+            meta_path.write_text(json.dumps(meta))
         details = {"scsynth_identity": server}
         if supervisor_status == 3:
             details["error"] = "probe timed out"
@@ -705,6 +709,19 @@ def test_nonobject_cleanup_metadata_fails_even_with_known_scsynth(
     assert status == report["harness_exit_code"] == 1
     assert "metadata must be a JSON object" in report["metadata_cleanup_error"]
     assert "metadata must be a JSON object" in report["cleanup_error"]
+    assert report["runtime_log"]["log_complete"] is False
+    assert report["verdict"] == report["runtime_verdict"] == "FAIL"
+    assert printed.startswith("FAIL:")
+
+
+def test_deeply_nested_cleanup_metadata_still_cleans_and_persists_report(
+        tmp_path, monkeypatch, capsys):
+    status, report, printed, calls = _run_report_case(
+        tmp_path, monkeypatch, capsys, metadata="deep")
+    assert calls == ["sclang", "scsynth"]
+    assert status == report["harness_exit_code"] == 1
+    assert report["metadata_cleanup_error"].startswith("RecursionError:")
+    assert "RecursionError" in report["cleanup_error"]
     assert report["runtime_log"]["log_complete"] is False
     assert report["verdict"] == report["runtime_verdict"] == "FAIL"
     assert printed.startswith("FAIL:")
