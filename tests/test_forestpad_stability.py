@@ -727,6 +727,90 @@ def test_deeply_nested_cleanup_metadata_still_cleans_and_persists_report(
     assert printed.startswith("FAIL:")
 
 
+@pytest.mark.parametrize("failure_site", ["supervisor-loop", "supervisor-final-read"])
+def test_supervisor_recursive_metadata_preserves_identity_for_cleanup(
+        tmp_path, monkeypatch, capsys, failure_site):
+    model = tmp_path / "model.ts"
+    model.write_bytes(b"synthetic")
+    out = tmp_path / "out"
+    fake = FakeProc([None])
+    launched = {}
+    cleanup_calls = []
+    scsynth_identity = {
+        "pid": 654322, "pgrp": fake.pid, "session_id": fake.pid,
+        "start_time": 10, "executable": "scsynth",
+        "argv": ["/usr/bin/scsynth", "-u", "43210"],
+    }
+
+    class TransitionProc:
+        pid = fake.pid
+
+        def __init__(self):
+            self.poll_count = 0
+
+        def poll(self):
+            self.poll_count += 1
+            if self.poll_count == 1:
+                return None
+            if self.poll_count == 2:
+                if failure_site == "supervisor-loop":
+                    (out / "meta.json").write_text("[" * 10000 + "0" + "]" * 10000)
+                    return None
+                (out / "meta.json").write_text("[" * 10000 + "0" + "]" * 10000)
+                return 0
+            return 0
+
+    proc = TransitionProc()
+    monkeypatch.setattr(run_harness, "allocate_port", lambda: 43210)
+    monkeypatch.setattr(run_harness, "measure_jack_configuration", lambda *_: {})
+    monkeypatch.setattr(run_harness, "_process_identity", lambda *_: {
+        "pid": fake.pid, "ppid": 1, "pgrp": fake.pid,
+        "session_id": fake.pid, "start_time": 1, "executable": "sclang",
+    })
+    monkeypatch.setattr(
+        run_harness, "_capture_scsynth_identity",
+        lambda candidate, port, session: scsynth_identity
+        if candidate == scsynth_identity["pid"] and port == 43210 and session == fake.pid
+        else None,
+    )
+    monkeypatch.setattr(run_harness, "_rss_kib", lambda _pid: None)
+    monkeypatch.setattr(run_harness.time, "monotonic", lambda: 100.0)
+    monkeypatch.setattr(run_harness.time, "sleep", lambda *_: None)
+
+    def popen(*_args, **kwargs):
+        launched.update(kwargs["env"])
+        (out / "meta.json").write_text(json.dumps({
+            "probe_completed": True, "server_pid": scsynth_identity["pid"],
+        }))
+        (out / "sclang.log").write_text(
+            f"JackDriver: client name is '{kwargs['env']['FP_STAB_JACK_NAME']}'\n")
+        sf.write(out / "capture.wav", valid_samples(), 48000, subtype="FLOAT")
+        return proc
+
+    monkeypatch.setattr(run_harness.subprocess, "Popen", popen)
+    monkeypatch.setattr(
+        run_harness, "_terminate_owned_process",
+        lambda *_args: cleanup_calls.append("sclang") or True,
+    )
+    monkeypatch.setattr(
+        run_harness, "_terminate_owned_scsynth",
+        lambda identity, port: cleanup_calls.append("scsynth") or identity == scsynth_identity,
+    )
+
+    status = run_harness.main([
+        "--out", str(out), "--model", str(model), "--jack-server", "selected",
+        "--mode", "continuous", "--duration", "0",
+    ])
+    report = json.loads((out / "report.json").read_text())
+    assert cleanup_calls == ["sclang", "scsynth"]
+    assert status == report["harness_exit_code"] == 1
+    assert report["metadata_cleanup_error"].startswith("RecursionError:")
+    assert "RecursionError" in report["error"]
+    assert report["runtime_log"]["log_complete"] is False
+    assert report["verdict"] == report["runtime_verdict"] == "FAIL"
+    assert capsys.readouterr().out.startswith("FAIL:")
+
+
 def test_cleanup_preserves_original_probe_error(tmp_path, monkeypatch, capsys):
     status, report, printed, calls = _run_report_case(
         tmp_path, monkeypatch, capsys, supervisor_status=1,

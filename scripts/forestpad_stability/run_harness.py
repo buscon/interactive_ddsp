@@ -247,8 +247,10 @@ def supervise_probe(proc, out_dir: Path, port: int, timeout: int,
         if meta_path.exists():
             try:
                 meta = json.loads(meta_path.read_text())
-            except (ValueError, OSError) as exc:
-                result["error"] = f"probe metadata malformed: {exc}"
+            except Exception as exc:
+                result["error"] = (
+                    f"probe metadata malformed: {type(exc).__name__}: {exc}"
+                )
                 break
             if not isinstance(meta, dict):
                 result["error"] = "probe metadata malformed: expected JSON object"
@@ -290,7 +292,10 @@ def supervise_probe(proc, out_dir: Path, port: int, timeout: int,
     meta_path = out_dir / "meta.json"
     try:
         meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
-    except (ValueError, OSError):
+    except Exception as exc:
+        result.setdefault(
+            "error", f"probe metadata malformed: {type(exc).__name__}: {exc}"
+        )
         meta = {}
     if not isinstance(meta, dict):
         result["error"] = "probe metadata malformed: expected JSON object"
@@ -299,7 +304,9 @@ def supervise_probe(proc, out_dir: Path, port: int, timeout: int,
         result.setdefault("error", f"sclang exited with status {return_code}")
         return 1, result
     if meta.get("probe_completed") is not True:
-        result["error"] = "sclang exited 0 without explicit probe_completed metadata"
+        result.setdefault(
+            "error", "sclang exited 0 without explicit probe_completed metadata"
+        )
         return 1, result
     if status != 3 and not result.get("error"):
         result["normal_completion"] = True
