@@ -811,6 +811,108 @@ def test_supervisor_recursive_metadata_preserves_identity_for_cleanup(
     assert capsys.readouterr().out.startswith("FAIL:")
 
 
+@pytest.mark.parametrize(
+    "fault_site", ["metadata-exists", "progress-exists", "progress-stat", "poll"]
+)
+def test_supervisor_filesystem_and_poll_errors_retain_identity_for_cleanup(
+        tmp_path, monkeypatch, capsys, fault_site):
+    model = tmp_path / "model.ts"
+    model.write_bytes(b"synthetic")
+    out = tmp_path / "out"
+    launched = {}
+    cleanup_calls = []
+    server_identity = {
+        "pid": 654322, "pgrp": 654321, "session_id": 654321,
+        "start_time": 10, "executable": "scsynth",
+        "argv": ["/usr/bin/scsynth", "-u", "43210"],
+    }
+
+    class FaultProc:
+        pid = 654321
+
+        def __init__(self):
+            self.poll_count = 0
+
+        def poll(self):
+            self.poll_count += 1
+            if fault_site == "poll" and self.poll_count >= 2:
+                raise OSError("synthetic process poll failure")
+            return None if self.poll_count <= 2 else 0
+
+    proc = FaultProc()
+    monkeypatch.setattr(run_harness, "allocate_port", lambda: 43210)
+    monkeypatch.setattr(run_harness, "measure_jack_configuration", lambda *_: {})
+    monkeypatch.setattr(run_harness, "_process_identity", lambda _pid: {
+        "pid": proc.pid, "ppid": 1, "pgrp": proc.pid,
+        "session_id": proc.pid, "start_time": 1, "executable": "sclang",
+    })
+    monkeypatch.setattr(
+        run_harness, "_capture_scsynth_identity",
+        lambda candidate, port, session: server_identity
+        if candidate == server_identity["pid"] and port == 43210 and session == proc.pid
+        else None,
+    )
+    monkeypatch.setattr(run_harness, "_rss_kib", lambda _pid: None)
+    monkeypatch.setattr(run_harness.time, "monotonic", lambda: 100.0)
+    monkeypatch.setattr(run_harness.time, "sleep", lambda *_: None)
+    original_exists = Path.exists
+    metadata_exists_calls = 0
+
+    def faulting_exists(path):
+        nonlocal metadata_exists_calls
+        if str(path) == str(out / "meta.json"):
+            metadata_exists_calls += 1
+            if fault_site == "metadata-exists" and metadata_exists_calls == 2:
+                raise OSError("synthetic metadata exists failure")
+        if fault_site == "progress-exists" and str(path) == str(out / "progress.txt"):
+            raise OSError("synthetic progress exists failure")
+        if fault_site == "progress-stat" and str(path) == str(out / "progress.txt"):
+            return True
+        return original_exists(path)
+
+    original_stat = Path.stat
+
+    def faulting_stat(path, *args, **kwargs):
+        if fault_site == "progress-stat" and str(path) == str(out / "progress.txt"):
+            raise OSError("synthetic progress stat failure")
+        return original_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "exists", faulting_exists)
+    monkeypatch.setattr(Path, "stat", faulting_stat)
+
+    def popen(*_args, **kwargs):
+        launched.update(kwargs["env"])
+        (out / "meta.json").write_text(json.dumps({
+            "probe_completed": True, "server_pid": server_identity["pid"],
+        }))
+        (out / "sclang.log").write_text(
+            f"JackDriver: client name is '{kwargs['env']['FP_STAB_JACK_NAME']}'\n")
+        sf.write(out / "capture.wav", valid_samples(), 48000, subtype="FLOAT")
+        return proc
+
+    monkeypatch.setattr(run_harness.subprocess, "Popen", popen)
+    monkeypatch.setattr(
+        run_harness, "_terminate_owned_process",
+        lambda *_args: cleanup_calls.append("sclang") or True,
+    )
+    monkeypatch.setattr(
+        run_harness, "_terminate_owned_scsynth",
+        lambda identity, port: cleanup_calls.append("scsynth") or identity == server_identity,
+    )
+
+    status = run_harness.main([
+        "--out", str(out), "--model", str(model), "--jack-server", "selected",
+        "--mode", "continuous", "--duration", "0",
+    ])
+    report = json.loads((out / "report.json").read_text())
+    assert cleanup_calls == ["sclang", "scsynth"]
+    assert status == report["harness_exit_code"] == 1
+    assert report["scsynth_identity"] == server_identity
+    assert "supervision failed" in report["error"] or "poll failed" in report["error"]
+    assert report["verdict"] == report["runtime_verdict"] == "FAIL"
+    assert capsys.readouterr().out.startswith("FAIL:")
+
+
 def test_cleanup_preserves_original_probe_error(tmp_path, monkeypatch, capsys):
     status, report, printed, calls = _run_report_case(
         tmp_path, monkeypatch, capsys, supervisor_status=1,

@@ -231,75 +231,105 @@ def _rss_kib(pid: int) -> int | None:
 def supervise_probe(proc, out_dir: Path, port: int, timeout: int,
                     heartbeat_timeout: int, poll_interval: float = 1.0) -> tuple[int, dict]:
     """Supervise sclang; completion requires both explicit metadata and exit 0."""
-    deadline = time.monotonic() + timeout
-    last_progress = time.time()
-    completion_seen_at = None
     result: dict = {"scsynth_rss_kib_max": None, "scsynth_rss_samples": 0}
     status = 1
-    while proc.poll() is None:
-        monotonic_now = time.monotonic()
-        wall_now = time.time()
-        if monotonic_now >= deadline:
-            result["error"] = "probe timed out"
-            status = 3
-            break
-        meta_path = out_dir / "meta.json"
-        if meta_path.exists():
-            try:
-                meta = json.loads(meta_path.read_text())
-            except Exception as exc:
-                result["error"] = (
-                    f"probe metadata malformed: {type(exc).__name__}: {exc}"
+    completion_seen_at = None
+    try:
+        deadline = time.monotonic() + timeout
+        last_progress = time.time()
+    except Exception as exc:
+        result["error"] = f"supervisor initialization failed: {type(exc).__name__}: {exc}"
+        result["server_pid_observed"] = None
+        return status, result
+
+    while True:
+        try:
+            if proc.poll() is not None:
+                break
+            monotonic_now = time.monotonic()
+            wall_now = time.time()
+            if monotonic_now >= deadline:
+                result.setdefault("error", "probe timed out")
+                status = 3
+                break
+
+            meta_path = out_dir / "meta.json"
+            if meta_path.exists():
+                try:
+                    meta = json.loads(meta_path.read_text())
+                except Exception as exc:
+                    result.setdefault(
+                        "error",
+                        f"probe metadata malformed: {type(exc).__name__}: {exc}",
+                    )
+                    break
+                if not isinstance(meta, dict):
+                    result.setdefault(
+                        "error", "probe metadata malformed: expected JSON object"
+                    )
+                    break
+                candidate = meta.get("server_pid")
+                if isinstance(candidate, int):
+                    identity = _capture_scsynth_identity(candidate, port, proc.pid)
+                    if identity is not None:
+                        result["scsynth_identity"] = identity
+                        result["scsynth_pid"] = candidate
+                        rss = _rss_kib(candidate)
+                        if rss is not None:
+                            result["scsynth_rss_samples"] += 1
+                            result["scsynth_rss_kib_max"] = max(
+                                rss, result["scsynth_rss_kib_max"] or 0
+                            )
+                if meta.get("probe_completed") is True:
+                    completion_seen_at = completion_seen_at or monotonic_now
+                elif isinstance(candidate, int) and "scsynth_identity" not in result:
+                    result.setdefault(
+                        "error", "scsynth process identity not verified in owned session"
+                    )
+                    break
+
+            progress = out_dir / "progress.txt"
+            if progress.exists():
+                progress_mtime = progress.stat().st_mtime
+                if progress_mtime > last_progress:
+                    last_progress = progress_mtime
+            if wall_now - last_progress > heartbeat_timeout:
+                result.setdefault("error", "probe heartbeat stale")
+                status = 3
+                break
+            if (completion_seen_at is not None
+                    and monotonic_now - completion_seen_at > 20):
+                result.setdefault(
+                    "error", "completion metadata written but sclang did not exit"
                 )
                 break
-            if not isinstance(meta, dict):
-                result["error"] = "probe metadata malformed: expected JSON object"
-                break
-            candidate = meta.get("server_pid")
-            if isinstance(candidate, int):
-                identity = _capture_scsynth_identity(candidate, port, proc.pid)
-                if identity is not None:
-                    result["scsynth_identity"] = identity
-                    result["scsynth_pid"] = candidate
-                    rss = _rss_kib(candidate)
-                    if rss is not None:
-                        result["scsynth_rss_samples"] += 1
-                        result["scsynth_rss_kib_max"] = max(
-                            rss, result["scsynth_rss_kib_max"] or 0
-                        )
-            if meta.get("probe_completed") is True:
-                completion_seen_at = completion_seen_at or monotonic_now
-            elif isinstance(candidate, int) and "scsynth_identity" not in result:
-                result["error"] = "scsynth process identity not verified in owned session"
-                break
-        progress = out_dir / "progress.txt"
-        if progress.exists() and progress.stat().st_mtime > last_progress:
-            last_progress = progress.stat().st_mtime
-        if wall_now - last_progress > heartbeat_timeout:
-            result["error"] = "probe heartbeat stale"
-            status = 3
+            time.sleep(poll_interval)
+        except Exception as exc:
+            result.setdefault(
+                "error", f"probe supervision failed: {type(exc).__name__}: {exc}"
+            )
             break
-        if completion_seen_at is not None and monotonic_now - completion_seen_at > 20:
-            result["error"] = "completion metadata written but sclang did not exit"
-            break
-        time.sleep(poll_interval)
 
-    return_code = proc.poll()
+    try:
+        return_code = proc.poll()
+    except Exception as exc:
+        return_code = None
+        result.setdefault("error", f"sclang poll failed: {type(exc).__name__}: {exc}")
     result["probe_exit_code"] = return_code
     result["server_pid_observed"] = result.get("scsynth_pid")
     if return_code is None:
         return status, result
-    meta_path = out_dir / "meta.json"
+
     try:
+        meta_path = out_dir / "meta.json"
         meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
+        if not isinstance(meta, dict):
+            raise ValueError("probe metadata malformed: expected JSON object")
     except Exception as exc:
         result.setdefault(
             "error", f"probe metadata malformed: {type(exc).__name__}: {exc}"
         )
         meta = {}
-    if not isinstance(meta, dict):
-        result["error"] = "probe metadata malformed: expected JSON object"
-        return 1, result
     if return_code != 0:
         result.setdefault("error", f"sclang exited with status {return_code}")
         return 1, result
