@@ -487,3 +487,67 @@ def test_compile_gate_wrapper_uses_mutually_exclusive_exit_branches(tmp_path, mo
     wrapper = captured["wrapper"]
     assert 'if (compiled.isNil) { "GATE-COMPILE-FAIL"' in wrapper
     assert '} { "GATE-COMPILE-OK"' in wrapper
+
+
+@pytest.mark.parametrize("late", [
+    "ERROR: late failure", "Server exited with exit code 1",
+    "Killed by JACK", "Exception in real time",
+    "WARNING: keyword arg 'failure' not found", None,
+])
+def test_final_verdict_after_cleanup(tmp_path, monkeypatch, capsys, late):
+    model = tmp_path / "model.ts"
+    model.write_bytes(b"synthetic")
+    out = tmp_path / "out"
+    launched = {}
+    fake = FakeProc([0])
+    identity = {"pid": fake.pid, "pgrp": fake.pid, "session_id": fake.pid,
+                "start_time": 1, "executable": "sclang"}
+    server = {"pid": 654322}
+    monkeypatch.setattr(run_harness, "allocate_port", lambda: 43210)
+    monkeypatch.setattr(run_harness, "measure_jack_configuration", lambda *_: {})
+    monkeypatch.setattr(run_harness, "_process_identity", lambda *_: identity)
+    def popen(*_a, **kw):
+        launched.update(kw["env"])
+        return fake
+    monkeypatch.setattr(run_harness.subprocess, "Popen", popen)
+    def supervise(*_a):
+        (out / "sclang.log").write_text(
+            f"JackDriver: client name is '{launched['FP_STAB_JACK_NAME']}'\n")
+        sf.write(out / "capture.wav", valid_samples(), 48000, subtype="FLOAT")
+        return 0, {"scsynth_identity": server}
+    monkeypatch.setattr(run_harness, "supervise_probe", supervise)
+    def cleanup(*_a):
+        if late is not None:
+            with (out / "sclang.log").open("a") as log:
+                log.write(late + "\n")
+        return True
+    monkeypatch.setattr(run_harness, "_terminate_owned_process", cleanup)
+    monkeypatch.setattr(run_harness, "_terminate_owned_scsynth", lambda *_: True)
+    status = run_harness.main(["--out", str(out), "--model", str(model),
+                               "--jack-server", "selected", "--mode", "continuous",
+                               "--duration", "0"])
+    report = json.loads((out / "report.json").read_text())
+    assert report["initial_runtime_verdict"] == "INCONCLUSIVE"
+    assert report["initial_runtime_log"]["log_errors"] == []
+    assert report["checks"]["log_exists"]
+    if late is None:
+        assert report["checks"]["failures"] == []
+        assert status == report["harness_exit_code"] == 2
+        assert report["verdict"] == report["runtime_verdict"] == "INCONCLUSIVE"
+        assert capsys.readouterr().out.startswith("INCONCLUSIVE:")
+        return
+    assert report["checks"]["failures"]
+    assert (late.lower() in " ".join(report["checks"]["failures"]).lower()
+            or late == "Server exited with exit code 1")
+    assert report["runtime_log"]["log_complete"]
+    assert status == report["harness_exit_code"] == 1
+    assert report["verdict"] == report["runtime_verdict"] == "FAIL"
+    assert capsys.readouterr().out.startswith("FAIL:")
+
+
+def test_supervisor_rejects_non_object_metadata(tmp_path):
+    (tmp_path / "meta.json").write_text("[]")
+    status, details = run_harness.supervise_probe(
+        FakeProc([None], returncode=None), tmp_path, 49999, 10, 30)
+    assert status == 1
+    assert "metadata malformed" in details["error"]

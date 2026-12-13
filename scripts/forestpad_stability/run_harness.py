@@ -250,6 +250,9 @@ def supervise_probe(proc, out_dir: Path, port: int, timeout: int,
             except (ValueError, OSError) as exc:
                 result["error"] = f"probe metadata malformed: {exc}"
                 break
+            if not isinstance(meta, dict):
+                result["error"] = "probe metadata malformed: expected JSON object"
+                break
             candidate = meta.get("server_pid")
             if isinstance(candidate, int):
                 identity = _capture_scsynth_identity(candidate, port, proc.pid)
@@ -289,6 +292,9 @@ def supervise_probe(proc, out_dir: Path, port: int, timeout: int,
         meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
     except (ValueError, OSError):
         meta = {}
+    if not isinstance(meta, dict):
+        result["error"] = "probe metadata malformed: expected JSON object"
+        return 1, result
     if return_code != 0:
         result.setdefault("error", f"sclang exited with status {return_code}")
         return 1, result
@@ -415,6 +421,14 @@ def execute(args: argparse.Namespace, out_dir: Path) -> tuple[int, dict]:
                 else args.cycles, args.sr, calibration, out_dir / "sclang.log",
             )
             details.update(verdict=verdict, checks=checks)
+            details["initial_runtime_verdict"] = verdict
+            details["initial_runtime_log"] = {
+                key: checks[key] for key in (
+                    "log_exists", "log_errors", "log_keyword_warnings",
+                    "log_runtime_error", "log_server_exit_codes",
+                    "log_crash_lines", "log_server_crash",
+                ) if key in checks
+            }
             # Runtime PASS is reserved for an independently approved calibration;
             # current verifier intentionally cannot issue it.
             status = 1 if verdict == "FAIL" else 2
@@ -427,21 +441,32 @@ def execute(args: argparse.Namespace, out_dir: Path) -> tuple[int, dict]:
         try:
             meta_path = out_dir / "meta.json"
             if meta_path.exists():
-                candidate = json.loads(meta_path.read_text()).get("server_pid")
+                metadata = json.loads(meta_path.read_text())
+                candidate = metadata.get("server_pid") if isinstance(metadata, dict) else None
                 if isinstance(candidate, int):
                     metadata_pid = candidate
                     if scsynth_identity is None and sclang_identity is not None:
                         scsynth_identity = _capture_scsynth_identity(
                             candidate, port, sclang_identity["session_id"]
                         )
-        except (OSError, ValueError, TypeError):
-            pass
-        cleanup_errors = []
-        if sc_proc is not None and not _terminate_owned_process(sc_proc, sclang_identity):
-            cleanup_errors.append("could not safely terminate owned sclang; no unsafe signal sent")
+        except (OSError, ValueError, TypeError) as exc:
+            details["metadata_cleanup_error"] = f"{type(exc).__name__}: {exc}"
+        cleanup_errors = (
+            [f"could not verify cleanup metadata: {details['metadata_cleanup_error']}"]
+            if "metadata_cleanup_error" in details else []
+        )
+        if sc_proc is not None:
+            try:
+                if not _terminate_owned_process(sc_proc, sclang_identity):
+                    cleanup_errors.append("could not safely terminate owned sclang; no unsafe signal sent")
+            except Exception as exc:
+                cleanup_errors.append(f"sclang cleanup raised {type(exc).__name__}: {exc}")
         if scsynth_identity is not None:
-            if not _terminate_owned_scsynth(scsynth_identity, port):
-                cleanup_errors.append("owned scsynth identity changed or did not exit; no further signal sent")
+            try:
+                if not _terminate_owned_scsynth(scsynth_identity, port):
+                    cleanup_errors.append("owned scsynth identity changed or did not exit; no further signal sent")
+            except Exception as exc:
+                cleanup_errors.append(f"scsynth cleanup raised {type(exc).__name__}: {exc}")
         elif sc_proc is not None:
             cleanup_errors.append(
                 "scsynth ownership unverified; no child signal sent" +
@@ -464,12 +489,32 @@ def execute(args: argparse.Namespace, out_dir: Path) -> tuple[int, dict]:
         if (not log_diagnostics["log_complete"]
                 or not log_diagnostics.get("log_exists")
                 or log_diagnostics.get("log_runtime_error")
-                or log_diagnostics.get("log_keyword_warning")):
+                or log_diagnostics.get("log_keyword_warning")
+                or log_diagnostics.get("log_server_crash")):
             status = 1
-            details.setdefault(
-                "error",
-                "SuperCollider runtime log is incomplete or contains a rejected error or keyword warning",
-            )
+            reasons = []
+            if not log_diagnostics["log_complete"] or not log_diagnostics.get("log_exists"):
+                reasons.append("runtime log incomplete or unreadable")
+            if log_diagnostics.get("log_runtime_error"):
+                reasons.append("runtime log contains ERROR")
+            if log_diagnostics.get("log_keyword_warning"):
+                reasons.append("runtime log contains rejected keyword warning")
+            if log_diagnostics.get("log_server_crash"):
+                reasons.append("runtime log reports server failure")
+            details["error"] = "; ".join(filter(None, [details.get("error"), *reasons]))
+        checks = details.setdefault("checks", {"failures": []})
+        failures = checks.setdefault("failures", [])
+        if not log_diagnostics.get("log_exists"):
+            failures.append("sclang log missing or unreadable")
+        failures.extend(log_diagnostics.get("log_errors", []))
+        failures.extend(log_diagnostics.get("log_keyword_warnings", []))
+        failures.extend(log_diagnostics.get("log_crash_lines", []))
+        if any(code != 0 for code in log_diagnostics.get("log_server_exit_codes", [])):
+            failures.append("SuperCollider server exited nonzero")
+        if status in (1, 3):
+            details["verdict"] = "FAIL"
+        else:
+            details.setdefault("verdict", "INCONCLUSIVE")
     return status, details
 
 
@@ -506,6 +551,8 @@ def main(argv: list[str] | None = None) -> int:
     result, report = execute(args, out_dir)
     if "verdict" not in report:
         report["verdict"] = "FAIL" if result in (1, 3) else "ERROR"
+    if result in (1, 3):
+        report["verdict"] = "FAIL"
     report.update(unresolved=UNRESOLVED, runtime_verdict=report["verdict"],
                   harness_exit_code=result)
     (out_dir / "report.json").write_text(json.dumps(report, indent=2) + "\n")
