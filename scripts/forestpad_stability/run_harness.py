@@ -442,7 +442,9 @@ def execute(args: argparse.Namespace, out_dir: Path) -> tuple[int, dict]:
             meta_path = out_dir / "meta.json"
             if meta_path.exists():
                 metadata = json.loads(meta_path.read_text())
-                candidate = metadata.get("server_pid") if isinstance(metadata, dict) else None
+                if not isinstance(metadata, dict):
+                    raise ValueError("metadata must be a JSON object")
+                candidate = metadata.get("server_pid")
                 if isinstance(candidate, int):
                     metadata_pid = candidate
                     if scsynth_identity is None and sclang_identity is not None:
@@ -477,9 +479,34 @@ def execute(args: argparse.Namespace, out_dir: Path) -> tuple[int, dict]:
             details["cleanup_error"] = "; ".join(cleanup_errors)
         # Inspect after both owned processes have exited. If process shutdown
         # cannot be verified, the log may still be receiving asynchronous output.
-        log_diagnostics = inspect_runtime_log(out_dir / "sclang.log")
+        try:
+            log_diagnostics = inspect_runtime_log(out_dir / "sclang.log")
+        except Exception as exc:
+            scanner_error = f"{type(exc).__name__}: {exc}"
+            log_diagnostics = {
+                "log_exists": False, "log_read_error": scanner_error,
+                "log_errors": [], "log_keyword_warnings": [],
+                "log_keyword_warning": False, "log_runtime_error": False,
+                "log_server_exit_codes": [], "log_crash_lines": [],
+                "log_server_crash": False,
+            }
+            details["finalization_error"] = f"runtime log inspection failed: {scanner_error}"
+            cleanup_errors.append(details["finalization_error"])
+            details["cleanup_error"] = "; ".join(cleanup_errors)
+            status = 1
+        try:
+            process_exited = sc_proc is not None and sc_proc.poll() is not None
+        except Exception as exc:
+            poll_error = f"{type(exc).__name__}: {exc}"
+            details["finalization_error"] = "; ".join(filter(
+                None, [details.get("finalization_error"),
+                       f"sclang poll failed: {poll_error}"]))
+            cleanup_errors.append(f"sclang poll failed: {poll_error}")
+            details["cleanup_error"] = "; ".join(cleanup_errors)
+            status = 1
+            process_exited = False
         log_diagnostics["log_complete"] = bool(
-            sc_proc is not None and sc_proc.poll() is not None and not cleanup_errors
+            process_exited and not cleanup_errors and log_diagnostics.get("log_exists")
         )
         log_diagnostics["log_completeness_note"] = (
             "Completion means owned sclang and observed owned scsynth shutdown was verified; "
@@ -502,15 +529,15 @@ def execute(args: argparse.Namespace, out_dir: Path) -> tuple[int, dict]:
             if log_diagnostics.get("log_server_crash"):
                 reasons.append("runtime log reports server failure")
             details["error"] = "; ".join(filter(None, [details.get("error"), *reasons]))
-        checks = details.setdefault("checks", {"failures": []})
-        failures = checks.setdefault("failures", [])
+        final_failures = []
         if not log_diagnostics.get("log_exists"):
-            failures.append("sclang log missing or unreadable")
-        failures.extend(log_diagnostics.get("log_errors", []))
-        failures.extend(log_diagnostics.get("log_keyword_warnings", []))
-        failures.extend(log_diagnostics.get("log_crash_lines", []))
+            final_failures.append("sclang log missing or unreadable")
+        final_failures.extend(log_diagnostics.get("log_errors", []))
+        final_failures.extend(log_diagnostics.get("log_keyword_warnings", []))
+        final_failures.extend(log_diagnostics.get("log_crash_lines", []))
         if any(code != 0 for code in log_diagnostics.get("log_server_exit_codes", [])):
-            failures.append("SuperCollider server exited nonzero")
+            final_failures.append("SuperCollider server exited nonzero")
+        details["final_failures"] = final_failures
         if status in (1, 3):
             details["verdict"] = "FAIL"
         else:

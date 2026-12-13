@@ -41,8 +41,24 @@ def inspect_runtime_log(log_path: Path) -> dict:
             line, re.IGNORECASE,
         )
     ]
-    exit_codes = [int(code) for code in re.findall(
-        r"exited with exit code\s+(-?\d+)", "\n".join(lines), re.IGNORECASE)]
+    raw_exit_codes = re.findall(
+        r"exited with exit code\s+(-?\d+)", "\n".join(lines), re.IGNORECASE)
+
+    def safe_exit_code(raw: str):
+        digits = raw.lstrip("-").lstrip("0") or "0"
+        if digits == "0":
+            return 0
+        if len(digits) > 18:
+            return raw
+        return int(("-" if raw.startswith("-") else "") + digits)
+
+    exit_codes = [safe_exit_code(code) for code in raw_exit_codes]
+
+    def is_nonzero(code) -> bool:
+        if isinstance(code, int):
+            return code != 0
+        return bool(code.lstrip("-").lstrip("0"))
+
     crashes = [line for line in lines if re.search(
         r"killed by jack|exception in real time", line, re.IGNORECASE)]
     return {
@@ -53,7 +69,7 @@ def inspect_runtime_log(log_path: Path) -> dict:
         "log_runtime_error": bool(errors),
         "log_server_exit_codes": exit_codes,
         "log_crash_lines": crashes,
-        "log_server_crash": bool(crashes or any(code != 0 for code in exit_codes)),
+        "log_server_crash": bool(crashes or any(is_nonzero(code) for code in exit_codes)),
     }
 
 
@@ -79,7 +95,18 @@ def analyze_capture(path: Path, mode: str, expected: int, sample_rate: int,
     checks: dict = {"unresolved": list(UNRESOLVED), "mode": mode}
     failures: list[str] = []
     if not path.is_file():
-        return "FAIL", {"failures": ["capture.wav missing"], **checks}
+        checks.update(inspect_runtime_log(log_path) if log_path else {"log_exists": False})
+        failures.append("capture.wav missing")
+        if not checks["log_exists"]:
+            failures.append("sclang log missing")
+        elif checks.get("log_runtime_error"):
+            failures.append("SuperCollider log contains ERROR:")
+        if checks.get("log_keyword_warning"):
+            failures.append("SuperCollider reported unknown keyword argument")
+        if checks.get("log_server_crash"):
+            failures.append("SuperCollider log reports server failure")
+        checks["failures"] = failures
+        return "FAIL", checks
     try:
         info = sf.info(str(path))
         checks.update(frames=info.frames, channels=info.channels,
