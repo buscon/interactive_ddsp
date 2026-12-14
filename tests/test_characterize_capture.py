@@ -91,6 +91,20 @@ def test_missing_optional_metadata(inputs):
     assert result["metadata"] == {"probe_completed": None, "mode": None}
 
 
+def test_audio_reads_are_bounded(inputs, monkeypatch):
+    original = sf.SoundFile.read
+    reads = []
+
+    def bounded(self, frames=-1, *args, **kwargs):
+        assert 0 < frames <= 128
+        reads.append(frames)
+        return original(self, frames, *args, **kwargs)
+
+    monkeypatch.setattr(sf.SoundFile, "read", bounded)
+    analyze(inputs, block_frames=128)
+    assert reads
+
+
 def test_negative_and_zero_activity(inputs):
     data = np.zeros((400, 5), dtype=np.float32)
     write_audio(inputs, data)
