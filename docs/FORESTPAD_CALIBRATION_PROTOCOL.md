@@ -369,43 +369,47 @@ warmup = ("FP_STAB_WARMUP".getenv ? "4").asInteger;
 
 **WARNING:** The following are proposed validation approaches. Execution requires separately reviewed plan and explicit user authorization. Do not run live JACK/audio tests based on this document alone.
 
-### 3.1 200-Cycle Test Design
+### 3.1 200-Cycle Test Design (Hypothesis)
 
 **Proposed configuration:**
 - Mode: `cycle` (single touch per cycle)
 - Cycles: 200
 - Marker: One impulse per cycle for alignment verification
 
+**Note:** Expected marker count of 200 is a hypothesis subject to validated DiskOut boundaries and marker detection. DiskOut circular buffer behavior may affect final frame count and marker preservation.
+
 **Calibration checks:**
-1. Count markers in channel 4; expect 200 ± tolerance (TBD)
-2. Measure inter-onset intervals; expect consistent spacing
+1. Count markers in channel 4; hypothesis: 200 ± tolerance (TBD, requires validated detection)
+2. Measure inter-onset intervals; hypothesis: consistent spacing (requires validated timing)
 3. Verify coupling rule for all touch events
 4. Track RSS growth over test duration
 
-**Red flags:**
-- Marker count ≠ 200
+**Indicators requiring investigation:**
+- Marker count significantly different from 200 (may indicate DiskOut/marker boundary issues)
 - Coupling violation (touch without proximity)
-- RSS growth > threshold (TBD)
-- Non-finite samples
+- RSS growth exceeding threshold (TBD)
+- Non-finite samples (requires root cause analysis)
 
-### 3.2 Ten-Minute Continuous Test Design
+### 3.2 Ten-Minute Continuous Test Design (Hypothesis)
 
 **Proposed configuration:**
 - Mode: `continuous` (LFPulse.kr(0.05, 0.5, 0.5))
 - Duration: 600 s
-- Expected frames: 600 × 48000 = 28,800,000
+- Hypothesized frames: 600 × 48000 = 28,800,000 (subject to DiskOut boundary validation)
+
+**Note:** Expected frame count assumes DiskOut writes continuously without truncation. Actual frame count may differ based on DiskOut circular buffer behavior and final flush semantics.
 
 **Calibration checks:**
-1. Frame count matches expected (± tolerance TBD)
+1. Frame count compared to hypothesis (± tolerance TBD, requires DiskOut validation)
 2. All samples finite
 3. Peak amplitude within expected range (TBD)
 4. RSS growth rate < threshold (TBD)
 5. No ERROR/WARNING in sclang log
-6. Marker rate matches configuration (± tolerance TBD)
+6. Marker rate matches configuration (± tolerance TBD, requires validated detection)
 
-**Red flags:**
-- Frame count mismatch > tolerance
-- Any NaN/Inf samples
+**Indicators requiring investigation:**
+- Frame count significantly different from hypothesis (may indicate DiskOut boundary issue)
+- Any NaN/Inf samples (requires root cause analysis; not necessarily DSP bug)
 - Log errors or keyword warnings
 - Server crash (nonzero exit code)
 - Coupling violations
@@ -414,17 +418,19 @@ warmup = ("FP_STAB_WARMUP".getenv ? "4").asInteger;
 
 **Synthetic (fixture-generated):**
 - Controls from `Line.kr`, `LFPulse.kr`, `Impulse.kr`
-- Perfect coupling (by construction in fixture)
-- Timing from SuperCollider control rate
-- Use: harness self-test, regression detection
+- Original preserved fixture (`stability_probe.scd` in base commit) does NOT guarantee coupling; earlier runs exhibited proximity-zero-during-touch violations
+- Corrected fixture under development aims to enforce coupling by construction
+- Even with corrected fixture, actual recorded samples must be verified sample-wise
+- Timing from SuperCollider control rate (uncalibrated)
+- Use: harness self-test, regression detection (not physical controller validation)
 
 **Physical (real controller):**
 - Controls from OSC/MIDI/sensors
-- Coupling must be verified
+- Coupling must be verified sample-wise
 - Timing includes network/hardware latency
 - Use: final validation before deployment
 
-**Red flag:** Treating synthetic test results as evidence of physical controller behavior.
+**Red flag:** Treating synthetic test results (especially from uncorrected fixture) as evidence of physical controller behavior or model performance.
 
 ---
 
@@ -480,7 +486,7 @@ markers = capture[:, 4]
 | `log_errors` non-empty | SuperCollider runtime error | `verify_wav.py` |
 | `log_keyword_warning` true | Unknown keyword argument | `verify_wav.py` |
 | Server exit code ≠ 0 | Crash or intentional shutdown | `report.json` |
-| Non-finite samples | NaN/Inf in audio (DSP bug) | `verify_wav.py` |
+| Non-finite samples | NaN/Inf in audio (requires root cause analysis) | `verify_wav.py` |
 | Channel count ≠ 5 | Wrong capture format | `verify_wav.py` |
 
 ---
