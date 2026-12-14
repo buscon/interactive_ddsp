@@ -203,12 +203,18 @@ def test_no_calibration_can_enable_pass(tmp_path, capture):
     assert verdict == "INCONCLUSIVE"
 
 
-def test_env_selects_named_server_without_autostart_or_default_connections():
+def test_env_selects_named_server_without_autostart_or_default_connections(monkeypatch):
+    monkeypatch.setenv("SC_JACK_DEFAULT_INPUTS", "system")
+    monkeypatch.setenv("SC_JACK_DEFAULT_OUTPUTS", "system:playback_1")
+    monkeypatch.setenv("JACK_START_SERVER", "true")
+    monkeypatch.setenv("SC_JACK_CLIENT_NAME", "hostile")
     env = run_harness.build_env("selected")
-    assert "SC_JACK_DEFAULT_INPUTS" not in env
-    assert "SC_JACK_DEFAULT_OUTPUTS" not in env
+    assert env["SC_JACK_DEFAULT_INPUTS"] == ""
+    assert env["SC_JACK_DEFAULT_OUTPUTS"] == ""
     assert "DISPLAY" not in env
     assert env["JACK_NO_START_SERVER"] == "1"
+    assert "JACK_START_SERVER" not in env
+    assert "SC_JACK_CLIENT_NAME" not in env
     assert env["JACK_DEFAULT_SERVER"] == "selected"
 
 
@@ -265,6 +271,18 @@ def test_sc_client_name_verification_requires_exact_driver_report(tmp_path):
     log.write_text("booted without JACK driver report\n")
     with pytest.raises(RuntimeError, match="not verified"):
         run_harness.verify_sc_client_name(log, "forestpad_abc123")
+    for malformed in ("JackDriver: client name is ''", "JackDriver: client name is '"):
+        log.write_text("JackDriver: client name is 'forestpad_abc123'\n" + malformed + "\n")
+        with pytest.raises(RuntimeError, match="not verified"):
+            run_harness.verify_sc_client_name(log, "forestpad_abc123")
+    for prefix in ("JackDriver: client name is 'other'", "JackDriver: client name is ''"):
+        log.write_text(prefix + "JackDriver: client name is 'forestpad_abc123'\n")
+        with pytest.raises(RuntimeError, match="not verified"):
+            run_harness.verify_sc_client_name(log, "forestpad_abc123")
+    log.write_text("JackDriver: client name is 'forestpad_abc123'\n"
+                   "JackDriver: client name is 'forestpad_other'\n")
+    with pytest.raises(RuntimeError, match="not verified"):
+        run_harness.verify_sc_client_name(log, "forestpad_abc123")
 
 
 def test_run_directories_are_unique(tmp_path):
@@ -291,13 +309,41 @@ def test_nn_graphs_are_deferred_until_registered_model_is_validated():
     graph_build = source.index("cycleDef = SynthDef")
     assert action < validation < graph_build
     assert source.index("NN.load(\\fp") < action
-    assert "server.options.numInputBusChannels = 0;" in source
-    assert "server.options.numOutputBusChannels = 0;" in source
+    assert "server.options.numInputBusChannels = 2;" in source
+    assert "server.options.numOutputBusChannels = 2;" in source
     assert "server.sampleRate != sr" in source
     assert "server.options.blockSize != blockSize" in source
     assert 'server.options.device = jackServer ++ ":" ++ jackName;' in source
     assert 'jackServer = "FP_STAB_JACK_SERVER".getenv ? "";' in source
     assert 'SC_JACK_CLIENT_NAME' not in source
+
+
+def test_stereo_preboot_environment_and_private_bus_guards():
+    source = (Path(__file__).parents[1] / "scripts/forestpad_stability/stability_probe.scd").read_text()
+    boot = source.index("server.waitForBoot(")
+    for check in (
+        '"JACK_START_SERVER".unsetenv;',
+        '"JACK_START_SERVER".getenv.notNil',
+        '"JACK_NO_START_SERVER".getenv != "1"',
+        '"SC_JACK_DEFAULT_INPUTS".getenv != ""',
+        '"SC_JACK_DEFAULT_OUTPUTS".getenv != ""',
+        '"JACK_DEFAULT_SERVER".getenv != jackServer',
+    ):
+        assert source.index(check) < boot
+    assert source.index("bus.index < server.options.firstPrivateBus") > boot
+    assert source.index("bus.index + bus.numChannels > server.options.numAudioBusChannels") > boot
+    assert '} {\nserver.waitForBoot(' in source
+    assert "DiskOut.ar(bufnum, In.ar(busnum, 5))" in source
+
+
+@pytest.mark.parametrize("name", ["", "has space", "bad:name", "bad;cmd", "a" * 64])
+def test_invalid_jack_server_is_rejected_before_measurement(monkeypatch, tmp_path, name):
+    monkeypatch.setenv("JACK_DEFAULT_SERVER", name)
+    monkeypatch.setattr(run_harness, "measure_jack_configuration",
+                        lambda *a: pytest.fail("unexpected JACK access"))
+    args = run_harness.argparse.Namespace(sr=48000, period=256, bufsize=1024, warmup=4)
+    status, _ = run_harness.execute(args, tmp_path)
+    assert status == 1
 
 
 @pytest.mark.parametrize(("operation", "handler"), [
@@ -492,7 +538,9 @@ def test_compile_gate_wrapper_uses_mutually_exclusive_exit_branches(tmp_path, mo
 @pytest.mark.parametrize("late", [
     "ERROR: late failure", "Server exited with exit code 1",
     "Killed by JACK", "Exception in real time",
-    "WARNING: keyword arg 'failure' not found", None,
+    "WARNING: keyword arg 'failure' not found",
+    "JackDriver: client name is 'forestpad_conflict'",
+    "JackDriver: client name is ''", "JackDriver: client name is '", None,
 ])
 def test_final_verdict_after_cleanup(tmp_path, monkeypatch, capsys, late):
     model = tmp_path / "model.ts"
@@ -539,7 +587,8 @@ def test_final_verdict_after_cleanup(tmp_path, monkeypatch, capsys, late):
     assert report["checks"]["failures"] == []
     assert report["final_failures"]
     assert (late.lower() in " ".join(report["final_failures"]).lower()
-            or late == "Server exited with exit code 1")
+             or late == "Server exited with exit code 1"
+             or (late.startswith("JackDriver:") and "client identity" in " ".join(report["final_failures"])))
     assert report["runtime_log"]["log_complete"]
     assert status == report["harness_exit_code"] == 1
     assert report["verdict"] == report["runtime_verdict"] == "FAIL"
