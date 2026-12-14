@@ -3,7 +3,7 @@
 **Branch:** `orch/forestpad-phase2-w/2-calibration`
 **Document type:** Calibration specification (design only, not execution authorization)
 **Runtime PASS status:** DISABLED pending independently reviewed calibration
-**Date:** 14 December 2026 (revised)
+**Date:** 14 December 2026 (revised with Sentire clarification)
 
 ---
 
@@ -15,7 +15,7 @@ This document specifies the calibration criteria required to enable runtime PASS
 2. **Unknowns requiring calibration** — semantics not yet established
 3. **Tentative future methods** — proposed validation approaches requiring separate high-level review
 
-**Critical constraint:** This document describes calibration *design only*. Execution of live JACK/audio tests requires a separately reviewed plan and explicit user authorization. Never play five-channel captures directly: **channel 1 contains unscaled f0_Hz control (up to 220)**, and channels 2-4 contain DC control steps; only channel 0 (NN.ar audio output) is in normalized audio range.
+**Critical constraint:** This document describes calibration *design only*. Execution of live JACK/audio tests requires a separately reviewed plan and explicit user authorization. Never play five-channel captures directly: **channel 1 contains unscaled f0_Hz control (up to 220)**, and channels 2-4 contain DC control steps; channel 0 (NN.ar audio output) peak observed at 0.387426 in milestone run, future finite/peak checking TBD.
 
 ---
 
@@ -32,7 +32,7 @@ This document specifies the calibration criteria required to enable runtime PASS
 | `listening/forestpad_controls_sonified_stereo.wav` | `fbb4e0d37c440f3eaf4055b14102746f17cde5f09b4bd22f87235c5c29b9e345` | Synthetic control reference only |
 | `run/capture.wav` | `9c960127a3ea07f5c275adea04eee890421224582806dd23dd2ab75ea2545d70` | Five-channel raw capture (DO NOT PLAY directly) |
 | `run/report.json` | See §1.3 | Harness verdict and metadata |
-| `run/meta.json` | See §1.4 | Probe completion status |
+| `run/meta.json` | See §1.4 | Probe completion status (cross-reference §1.4) |
 | `run/progress.txt` | 8 lines | Recording timeline |
 
 **Source:** Handoff document `/home/marcello/Documents/interactive_ddsp/docs/FORESTPAD_HANDOFF_20261214.md` §4.
@@ -85,6 +85,8 @@ From `run/report.json` field `checks` — verified keys:
 
 **Note:** `max_abs_sample: 220.0` indicates at least one channel contains unscaled values up to 220 (consistent with f0_Hz control in channel 1).
 
+**Cross-reference:** `run/meta.json` contains probe completion status: `{"probe_completed": true, "message": "probe_completed; capture requires external validation", "port": 45808, "mode": "continuous", "jack_name": "forestpad_91c3090224", "server_pid": 1852979}`
+
 ### 1.5 Five-Channel Probe Layout (From Source)
 
 From `stability_probe.scd` line 79 (milestone archive source) and line 81 (preserved d115546):
@@ -94,13 +96,13 @@ Out.ar(busIndex, [output, f0a, sensa, gatea, marka]);
 ```
 
 **Channel order (zero-indexed):**
-- **Channel 0:** `output` — NN.ar audio output (model synthesis, normalized range)
+- **Channel 0:** `output` — NN.ar audio output (model synthesis); observed peak 0.387426 in milestone run; future finite/peak checking TBD
 - **Channel 1:** `f0a` — f0_Hz control (DC.kr(220.0) in listening run; **UNSAFE for direct playback**)
 - **Channel 2:** `sensa` — proximity/sensor control (DC steps, unsafe for direct playback)
 - **Channel 3:** `gatea` — touch_gate (DC steps, unsafe for direct playback)
 - **Channel 4:** `marka` — marker impulse via K2A (DC steps, unsafe for direct playback)
 
-**Safety:** Channels 1-4 contain control signals, not normalized audio. Channel 1 reaches 220 (f0 in Hz). Channels 2-4 contain DC steps. Only channel 0 is in audio range.
+**Safety:** Channels 1-4 contain control signals, not normalized audio. Channel 1 reaches 220 (f0 in Hz). Channels 2-4 contain DC steps. Channel 0 is audio output; blanket "normalized" claims are not made — observed milestone peak was 0.387426.
 
 ### 1.6 Probe Fixture Provenance (Critical Distinction)
 
@@ -130,11 +132,11 @@ fixture = { |busIndex, markerRate, cycleMode = false|
 - `senskr`: 3s ramp 0→1, then `proximity = max(sweep, gate)` enforces coupling
 - **Coupling:** Enforced by `.max(gatekr)` — proximity never below gate
 
-**This fixture enforces the coupling rule by construction.**
+**This fixture enforces the coupling rule by construction for synthetic controls.**
 
 #### Preserved d115546 Fixture (Integration Branch)
 
-**Source:** `/tmp/opencode/forestpad-short-pilot-monitor/scripts/forestpad_stability/stability_probe.scd` lines 64-82
+**Source:** Integrated preserved branch `orch/forestpad-preserve-w/1-harness` (not ephemeral /tmp paths), file `scripts/forestpad_stability/stability_probe.scd` lines 64-82, Buffer.alloc at lines 177-179
 
 ```supercollider
 fixture = { |busIndex, markerRate, cycleMode = false|
@@ -156,7 +158,9 @@ fixture = { |busIndex, markerRate, cycleMode = false|
 - `gatekr`: LFPulse at 0.05 Hz, 50% duty (continuous mode)
 - **Coupling:** NOT enforced — proximity and gate are independent
 
-**This fixture does NOT enforce the coupling rule; earlier runs exhibited proximity-zero-during-touch violations.**
+**This fixture does NOT enforce the coupling rule; earlier runs exhibited proximity-zero-during-touch violations.** Note: preserved fixture proximity range is 0.2..0.9; separate scratch capture had zero-proximity during touch (different run, not preserved d115546).
+
+**Citation note:** Milestone source Buffer.alloc at lines 175-177; preserved d115546 at lines 177-179.
 
 ### 1.7 Control Coupling Verification (Observed)
 
@@ -174,6 +178,8 @@ From `listening/manifest.json`:
 **Source:** `FORESTPAD_CONTROL_SEMANTICS.md` — rule: `proximity >= touch_gate - 1e-6`.
 
 **Limitation:** This check alone does not establish test non-vacuity (e.g., all-zero controls would also satisfy). The handoff document separately reports verified touch plateaus and proximity = 1 during active touch (411,907 frames). See `FORESTPAD_HANDOFF_20261214.md` §3.
+
+**Sentire clarification (direct user direction, under investigation):** For Sentire physical controller, touch EVENT originates at proximity > 0.98 threshold; proximity can remain on after triggered sound ends. Existing training signals are kept unchanged. This document does NOT equate model touch_gate to this threshold without evidence, does NOT prescribe max(proximity, gate) or proximity==1 for Sentire, and does NOT claim historical behavior is empirically verified. Previous proximity==1 interpretation is marked under review/superseded for this work. Discrepancy between synthetic fixture coupling and physical Sentire behavior does not necessarily invalidate actual controls.
 
 ### 1.8 Process Timeline (Observed)
 
@@ -214,7 +220,7 @@ From `run/report.json` field `monitoring` — verified keys:
 }
 ```
 
-**Note:** `scans` (329) are `/proc` session member scans; `snapshots` (272) are JACK port snapshots. These operate in different scopes and at different frequencies. The difference (329-272=57) does NOT indicate "missed scans" — it reflects that session scans occur more frequently than successful JACK snapshots.
+**Note:** `scans` (329) are `/proc` session member scans; `snapshots` (272) are JACK port snapshots. These operate in different scopes: active monitoring tick performs both, but additional scans occur pre-launch, post-exit, and during drain phases. **No rate inference** should be drawn from 329 vs 272 counts — they measure different operations at different lifecycle stages.
 
 ### 1.10 Memory RSS (Observed)
 
@@ -246,7 +252,7 @@ From `run/report.json`:
 - How trailing frames are handled
 - Relationship between buffer wraps and file length
 
-**Probe code reference:** `stability_probe.scd` (milestone source) lines 177-179:
+**Probe code reference:** `stability_probe.scd` (milestone source) lines 175-177; preserved d115546 lines 177-179:
 ```supercollider
 diskBuf = Buffer.alloc(server, 65536, 5);
 ...
@@ -304,24 +310,25 @@ warmup = ("FP_STAB_WARMUP".getenv ? "4").asInteger;
 
 ### 2.4 Control Coupling and Missing Touch
 
-**Current status:** VERIFIED for milestone listening run (Sweep.kr fixture with `.max(gatekr)`); preserved d115546 fixture does NOT enforce coupling
+**Current status:** VERIFIED for milestone listening run (Sweep.kr fixture with `.max(gatekr)`); preserved d115546 fixture does NOT enforce coupling; Sentire physical behavior under investigation
 
 **Source:** `FORESTPAD_CONTROL_SEMANTICS.md` — "proximity >= touch_gate - 1e-6"
 **Source:** `listening/manifest.json` — `coupling_max_gate_minus_proximity: 0.0`
 
 **What is known (milestone listening run):**
 - Sample-wise check: `max(touch_gate - proximity) = 0.0`
-- Handoff reports proximity = 1 during active touch (411,907 frames)
+- Handoff reports proximity = 1 during active touch (411,907 frames) — **marked under review/superseded per Sentire clarification**
 - Milestone fixture enforces coupling via `senskr = (...).max(gatekr)`
 
 **What requires validation:**
 - Physical TouchOSC/Sentire streams (not yet validated against rule)
 - Preserved d115546 fixture does NOT enforce coupling; candidate coupled fixture under development
+- **Sentire clarification (direct user direction):** Touch EVENT originates at proximity > 0.98; proximity can remain on after sound ends; existing training signals unchanged. This document does NOT equate model touch_gate to threshold, does NOT prescribe max(prox, gate) or proximity==1, does NOT claim historical behavior empirically verified. Investigation underway.
 - Edge cases: touch release, proximity fade, sensor noise
 
 **Source:** `FORESTPAD_HANDOFF_20261214.md` §3 — earlier scratch capture had "proximity zero during touch" (physically unrealistic, not generalized).
 
-**Calibration requirement:** Automated coupling check for all future captures; flag any `touch_gate > proximity + 1e-6`.
+**Calibration requirement:** Automated coupling check for all future captures; flag any `touch_gate > proximity + 1e-6`. Do not assume discrepancy necessarily invalidates actual controls.
 
 ---
 
@@ -400,7 +407,7 @@ warmup = ("FP_STAB_WARMUP".getenv ? "4").asInteger;
 **What is unknown:**
 - False-negative rate for transient routing changes
 - Minimum connection duration detectable
-- Different scopes/frequencies for scans vs snapshots
+- Different scopes/frequencies for scans vs snapshots (active tick performs both; additional scans occur pre/post/drain)
 
 **Calibration requirement:** Document observer limitations explicitly; do not claim "no routing changes" without quantifying detection limits.
 
@@ -408,16 +415,19 @@ warmup = ("FP_STAB_WARMUP".getenv ? "4").asInteger;
 
 ### 2.9 Physical Controller Validation
 
-**Current status:** NOT VALIDATED
+**Current status:** NOT VALIDATED — investigation underway per direct user clarification
 **Source:** `FORESTPAD_HANDOFF_20261214.md` §8 — "Separately validate real physical controller/TouchOSC/Sentire streams against touch-implies-proximity"
 
+**Sentire clarification (direct user direction):** Touch EVENT originates at proximity > 0.98 threshold; proximity can remain on after triggered sound ends; existing training signals kept unchanged.
+
 **What is unknown:**
-- Whether real TouchOSC/Sentire streams satisfy `proximity >= touch_gate`
+- Whether real TouchOSC/Sentire streams satisfy `proximity >= touch_gate` (under investigation)
 - Sensor noise characteristics
 - Latency from physical touch to OSC message to SC control
 - Whether synthetic fixture matches real controller behavior
+- Whether model touch_gate corresponds to proximity > 0.98 threshold (do NOT equate without evidence)
 
-**Calibration requirement:** Record real controller streams; verify coupling rule sample-wise; document any violations.
+**Calibration requirement:** Record real controller streams; verify coupling rule sample-wise; document any violations. Do not assume discrepancy invalidates actual controls.
 
 ---
 
@@ -434,7 +444,7 @@ warmup = ("FP_STAB_WARMUP".getenv ? "4").asInteger;
 
 **Note:** Expected marker count of 200 is a hypothesis subject to validated DiskOut boundaries and marker detection. DiskOut circular buffer behavior may affect final frame count and marker preservation.
 
-**Fixture requirement:** Candidate coupled fixture (enforcing `proximity = max(sweep, gate)`) must be validated against original uncoupled d115546 fixture. Do not claim perfect coupling by construction without verified captured controls.
+**Fixture requirement:** Candidate coupled fixture must be validated against original uncoupled d115546 fixture. Do not claim perfect coupling by construction without verified captured controls. For Sentire, do not prescribe max(prox, gate) or proximity==1 without evidence.
 
 **Calibration checks:**
 1. Count markers in channel 4; hypothesis: 200 ± tolerance (TBD, requires validated detection)
@@ -457,11 +467,11 @@ warmup = ("FP_STAB_WARMUP".getenv ? "4").asInteger;
 
 **Note:** Expected frame count assumes DiskOut writes continuously without truncation. Actual frame count may differ based on DiskOut circular buffer behavior and final flush semantics.
 
-**Fixture requirement:** Candidate coupled fixture must be validated; do not claim coupling by construction without verified captured controls. Compare against original uncoupled d115546 fixture.
+**Fixture requirement:** Candidate coupled fixture must be validated; do not claim coupling by construction without verified captured controls. Compare against original uncoupled d115546 fixture. For Sentire, do not prescribe max(prox, gate) or proximity==1 without evidence.
 
 **Calibration checks:**
 1. Frame count compared to hypothesis (± tolerance TBD, requires DiskOut validation)
-2. All samples finite
+2. All samples finite (future checking TBD)
 3. Peak amplitude within expected range (TBD)
 4. RSS growth rate < threshold (TBD)
 5. No ERROR/WARNING in sclang log
@@ -479,7 +489,7 @@ warmup = ("FP_STAB_WARMUP".getenv ? "4").asInteger;
 **Synthetic (fixture-generated):**
 - Controls from `Line.kr`, `LFPulse.kr`, `Impulse.kr`, `Sweep.kr`
 - **Milestone fixture** (`/home/marcello/Documents/polyddsp-runs/forestpad-milestone-20261214/source/stability_probe.scd`): Enforces coupling via `.max(gatekr)` — verified in captured controls
-- **Preserved d115546 fixture**: Does NOT enforce coupling; earlier runs exhibited violations
+- **Preserved d115546 fixture** (integrated branch `orch/forestpad-preserve-w/1-harness`): Does NOT enforce coupling; earlier runs exhibited violations
 - **Candidate coupled fixture under development**: Aims to enforce coupling; requires verified captured controls before claiming compliance
 - Even with coupling-enforcing fixture, actual recorded samples must be verified sample-wise
 - Timing from SuperCollider control rate (uncalibrated)
@@ -487,11 +497,12 @@ warmup = ("FP_STAB_WARMUP".getenv ? "4").asInteger;
 
 **Physical (real controller):**
 - Controls from OSC/MIDI/sensors (TouchOSC, Sentire)
-- Coupling must be verified sample-wise
+- **Sentire clarification (direct user direction):** Touch EVENT originates at proximity > 0.98; proximity can remain on after sound ends; existing training signals unchanged
+- Coupling must be verified sample-wise; do NOT equate model touch_gate to threshold without evidence
 - Timing includes network/hardware latency
 - Use: final validation before deployment
 
-**Red flag:** Treating synthetic test results (especially from unverified or uncorrected fixture) as evidence of physical controller behavior or model performance.
+**Red flag:** Treating synthetic test results (especially from unverified or uncorrected fixture) as evidence of physical controller behavior or model performance. Assuming discrepancy between synthetic and physical necessarily invalidates actual controls.
 
 ---
 
@@ -514,7 +525,8 @@ proximity = capture[:, 2]
 touch_gate = capture[:, 3]
 max_violation = np.max(touch_gate - proximity)  # Observed: 0.0 in milestone run
 # Note: max_violation = 0 alone does not prove non-vacuous test
-# Must also verify touch plateaus exist and proximity = 1 during active touch
+# Must also verify touch plateaus exist
+# Sentire clarification: do not assume proximity==1; touch EVENT at proximity > 0.98
 ```
 
 ### 4.3 Marker Detection
@@ -534,6 +546,18 @@ markers = capture[:, 4]
 # Requires t=0 and t=end measurements for slope calculation
 ```
 
+### 4.5 Finite/Peak Checking (Future)
+
+```python
+# Channel 0 (audio output): future finite/peak checking TBD
+# Milestone observed peak: 0.387426
+# Do not assume "normalized" without verification
+import numpy as np
+audio = capture[:, 0]
+all_finite = np.all(np.isfinite(audio))  # TBD threshold
+peak = np.max(np.abs(audio))  # Compare to expected range (TBD)
+```
+
 ---
 
 ## 5. Indicators Summary
@@ -541,7 +565,7 @@ markers = capture[:, 4]
 | Symptom | Interpretation | Source |
 |---------|---------------|--------|
 | `max_abs_sample > 1.0` | Expected (channel 1 is f0_Hz up to 220) | `report.json` |
-| `touch_gate > proximity + 1e-6` | Physically unrealistic; coupling rule violated | `FORESTPAD_CONTROL_SEMANTICS.md` |
+| `touch_gate > proximity + 1e-6` | Physically unrealistic; coupling rule violated (synthetic); Sentire under investigation | `FORESTPAD_CONTROL_SEMANTICS.md` |
 | Marker count ≠ expected | Detection failure, configuration mismatch, or DiskOut boundary issue | §2.2 |
 | RSS growth > threshold (TBD) | Potential memory leak | §2.6 |
 | Clock drift > tolerance (TBD) | Clock synchronization issue (measurement methodology TBD) | §2.7 |
@@ -585,27 +609,35 @@ return "INCONCLUSIVE", checks
 - Merge or push without user proof gate
 - Play five-channel `capture.wav` directly (channel 1 is unscaled f0_Hz up to 220; channels 2-4 are DC controls)
 - Treat synthetic test results as physical controller validation
-- Assume `/tmp/opencode/` paths are durable (use `/home/marcello/Documents/polyddsp-runs/` for archive)
+- Assume `/tmp/opencode/` paths are durable (use `/home/marcello/Documents/polyddsp-runs/` for archive; cite integrated preserved branch)
 - Cite wall-clock vs frame duration difference as clock drift evidence
 - Claim fixture enforces coupling without verified captured controls
-- Interpret 329-272 scan/snapshot difference as "missed scans"
+- Interpret 329-272 scan/snapshot difference as "missed scans" (different scopes: active tick both, additional scans pre/post/drain)
+- Equate model touch_gate to Sentire proximity > 0.98 threshold without evidence
+- Prescribe max(proximity, gate) or proximity==1 for Sentire without evidence
+- Claim historical Sentire behavior empirically verified
+- Assume discrepancy between synthetic and physical necessarily invalidates actual controls
 
 **DO:**
 - Verify source hashes before copying
 - Run offline tests with `JACK_NO_START_SERVER=1`
 - Distinguish observed facts from unknowns from tentative methods
-- Cite concrete source paths and values
+- Cite concrete source paths and values (milestone source lines 175-177, preserved d115546 lines 177-179)
 - Obtain high-level model review before live tests
 - Verify channel layout against source code (§1.5)
 - Distinguish milestone Sweep.kr fixture from preserved d115546 Line.kr/LFPulse fixture
 - Verify candidate coupled fixture captures sample-wise before claiming compliance
+- Cite integrated preserved branch `orch/forestpad-preserve-w/1-harness`, not ephemeral /tmp paths
+- Mark previous proximity==1 interpretation under review/superseded per Sentire clarification
+- Attribute direct user clarification for Sentire behavior; note investigation underway
+- Distinguish archived synthetic fixture facts from intended physical contract
 
 ---
 
 ## 8. Document Provenance
 
 **Author:** SAIA Qwen3.5-397B-A17B (subagent)
-**Date:** 14 December 2026 (revised with high-level review corrections)
+**Date:** 14 December 2026 (revised with Sentire clarification)
 **Worktree:** `/tmp/opencode/forestpad-phase2-calibration`
 **Branch:** `orch/forestpad-phase2-w/2-calibration`
 
@@ -617,10 +649,12 @@ return "INCONCLUSIVE", checks
 - `/home/marcello/Documents/polyddsp-runs/forestpad-milestone-20261214/run/progress.txt`
 - `/home/marcello/Documents/polyddsp-runs/forestpad-milestone-20261214/run/meta.json`
 - `/home/marcello/Documents/polyddsp-runs/forestpad-milestone-20261214/source/stability_probe.scd`
-- `/tmp/opencode/forestpad-short-pilot-monitor/scripts/forestpad_stability/stability_probe.scd`
-- `/tmp/opencode/forestpad-short-pilot-monitor/scripts/forestpad_stability/verify_wav.py`
-- `/tmp/opencode/forestpad-short-pilot-monitor/scripts/forestpad_stability/jack_observer.py`
-- `/tmp/opencode/forestpad-short-pilot-monitor/scripts/forestpad_stability/run_harness.py`
+- Integrated preserved branch `orch/forestpad-preserve-w/1-harness`: `scripts/forestpad_stability/stability_probe.scd`
+- Integrated preserved branch `orch/forestpad-preserve-w/1-harness`: `scripts/forestpad_stability/verify_wav.py`
+- Integrated preserved branch `orch/forestpad-preserve-w/1-harness`: `scripts/forestpad_stability/jack_observer.py`
+- Integrated preserved branch `orch/forestpad-preserve-w/1-harness`: `scripts/forestpad_stability/run_harness.py`
+
+**Direct user clarification (Sentire):** Touch EVENT originates at proximity > 0.98; proximity can remain on after triggered sound ends; existing training signals unchanged. Investigation underway.
 
 **Gaps identified:**
 - Physical controller validation not yet performed
@@ -630,6 +664,8 @@ return "INCONCLUSIVE", checks
 - K2A timing characteristics uncalibrated
 - Marker detection algorithm not specified
 - Candidate coupled fixture requires captured control verification
+- Sentire touch_gate correspondence to proximity > 0.98 threshold (under investigation)
+- Previous proximity==1 interpretation marked under review/superseded
 
 ---
 
@@ -648,7 +684,7 @@ return "INCONCLUSIVE", checks
 | Control semantics doc | Present | `/home/marcello/Documents/interactive_ddsp/docs/FORESTPAD_CONTROL_SEMANTICS.md` |
 | Handoff document | Present | `/home/marcello/Documents/interactive_ddsp/docs/FORESTPAD_HANDOFF_20261214.md` |
 | Milestone probe source | Present | `/home/marcello/Documents/polyddsp-runs/forestpad-milestone-20261214/source/stability_probe.scd` |
-| Monitored harness | Preserved | `orch/forestpad-preserve-w/1-harness` branch |
+| Monitored harness | Preserved | Integrated branch `orch/forestpad-preserve-w/1-harness` |
 
 ---
 
@@ -656,7 +692,7 @@ return "INCONCLUSIVE", checks
 
 | Term | Definition |
 |------|------------|
-| **Coupling rule** | `proximity >= touch_gate - 1e-6`; active touch requires proximity = 1 |
+| **Coupling rule** | `proximity >= touch_gate - 1e-6` (synthetic); Sentire touch EVENT at proximity > 0.98 (under investigation) |
 | **DiskOut** | SuperCollider UGen for writing audio to disk; circular buffer behavior |
 | **K2A** | Control-rate to audio-rate conversion (timing uncalibrated) |
 | **NN.ar** | `nn.ar` SuperCollider extension for running TorchScript models |
