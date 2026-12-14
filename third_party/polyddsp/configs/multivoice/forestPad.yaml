@@ -1,0 +1,28 @@
+# forestPad multi-voice model
+name: forestPad
+data_root: /home/marcello/sentire/Recordings/Dataset_v7_13ch_20261210
+split: train            # train only (14 takes)
+model:
+  sr: 48000
+  frame_hop: 192        # 250 fps
+  n_voices: 14          # forestPad: 8 continuous + 6 touch
+  n_continuous: 8
+  n_harmonics: 8        # H per voice (ratio table (14, 8))
+  noise_bands: 129
+  voice_embedding_dim: 8
+  z_dim: 16
+  gru_hidden: 256
+  mlp_hidden: 256
+  mlp_layers: 3
+loss:
+  spectral:
+    fft_sizes: [8192, 4096, 2048, 1024, 512, 256, 128, 64]
+    weights:
+      mix: 1.0
+      continuous_stem: 1.0
+      touch_stem: 1.0
+lr: 3e-4
+grad_clip: 3.0
+warmup_steps: 500       # linear LR warm-up
+val_every: 1000         # full val takes; stops after 3 rises in a row
+ckpt_every: 1000

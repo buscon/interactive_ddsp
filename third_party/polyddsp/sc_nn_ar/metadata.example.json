@@ -1,0 +1,141 @@
+{
+  "block_frames": 8,
+  "block_samples": 512,
+  "context_frames_ahead": 1,
+  "context_frames_behind": 1,
+  "declared_latency_samples": 64,
+  "format_version": 1,
+  "frame_hop": 64,
+  "gru_hidden": 512,
+  "inputs": [
+    {
+      "name": "pitch",
+      "shape": [
+        1,
+        6,
+        10
+      ],
+      "unit": "Hz; one frame of look-behind, then the block and its look-ahead"
+    },
+    {
+      "name": "velocity",
+      "shape": [
+        1,
+        6,
+        9
+      ],
+      "unit": "[0,1]"
+    },
+    {
+      "name": "loudness",
+      "shape": [
+        1,
+        9
+      ],
+      "unit": "normalised"
+    },
+    {
+      "name": "z",
+      "shape": [
+        1,
+        9,
+        16
+      ],
+      "unit": "ignored unless use_z"
+    },
+    {
+      "name": "h",
+      "shape": [
+        1,
+        6,
+        512
+      ],
+      "unit": "GRU state after the previously emitted frame"
+    },
+    {
+      "name": "phase",
+      "shape": [
+        1,
+        1,
+        600
+      ],
+      "unit": "radians mod 2pi"
+    },
+    {
+      "name": "tail_harm",
+      "shape": [
+        1,
+        6,
+        100
+      ],
+      "unit": "decoder harm_dist of the look-behind frame"
+    },
+    {
+      "name": "tail_amp",
+      "shape": [
+        1,
+        6
+      ],
+      "unit": "decoder amp of the look-behind frame"
+    }
+  ],
+  "n_bands": 65,
+  "n_harmonics": 100,
+  "n_voices": 6,
+  "notes": {
+    "first_block": "A host's first call has no history: pass the block's own first pitch frame in the look-behind slot and zeros for tail_harm/tail_amp, which reproduces render's first block (see _StreamingCore).",
+    "latency": "declared_latency_samples is bookkeeping for the one-frame look-ahead, not an independently measured round-trip latency.",
+    "noise": "The exported graph contains the harmonic stem only. FilteredNoise could not be traced in this torch build (see _NOISE_TRACE_BLOCKER in polyddsp/model/polyddsp.py), so a model trained with use_noise=True will sound different through this export until it is fixed.",
+    "reverb": "With use_reverb the FFT size is frozen at trace time and the IR tail is truncated per block; PolyDDSP.render is the faithful whole-signal path.",
+    "shape_pinned": "The traced graph is pinned to the block size it was traced with; a different frame count is a graph error, not a slow path. Re-export for another block size."
+  },
+  "outputs": [
+    {
+      "name": "audio",
+      "shape": [
+        1,
+        512
+      ],
+      "unit": "linear"
+    },
+    {
+      "name": "h",
+      "shape": [
+        1,
+        6,
+        512
+      ]
+    },
+    {
+      "name": "phase",
+      "shape": [
+        1,
+        1,
+        600
+      ]
+    },
+    {
+      "name": "tail_harm",
+      "shape": [
+        1,
+        6,
+        100
+      ]
+    },
+    {
+      "name": "tail_amp",
+      "shape": [
+        1,
+        6
+      ]
+    }
+  ],
+  "pitch_frames_per_call": 10,
+  "sr": 16000,
+  "torch_version": "2.15.0+cu132",
+  "use_noise": false,
+  "use_reverb": false,
+  "use_velocity": true,
+  "use_z": false,
+  "z_dim": 16
+}
