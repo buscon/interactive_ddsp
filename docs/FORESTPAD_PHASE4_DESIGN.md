@@ -1,411 +1,115 @@
-# forestPad Phase 4: controller capture protocols
-
-**Branch:** `orch/forestpad-phase4-w/2-design`
-**Document type:** Protocol design (design only, not execution authorization)
-**Runtime PASS status:** DISABLED pending independently reviewed protocol approval
-**Date:** 14 December 2026
-**Design writer:** SAIA `saia/qwen3-coder-next`
-
----
-
-## Executive Summary
-
-This document specifies candidate protocols for forestPad physical-controller
-capture. All proposals are unvalidated and require separately reviewed plan and
-explicit user authorization before any live work.
-
-**Critical constraints:**
-- This document describes protocol *design only*.
-- Do not stop/reconfigure shared JACK; stop only owned session processes.
-- Never play five-channel captures directly; channel 1 contains unscaled f0_Hz
-  control (up to 220), channels 2-4 contain DC control steps.
-
----
-
-## 1. Provenance
-
-### 1.1 Phase 3 Baseline
-
-**Baseline commit:** `90b2f0ca6cde20e03847e713efd42ed192eaa863`
-
-| Reference | Location |
-|-----------|----------|
-| Phase 3 design | `docs/FORESTPAD_PHASE3_DESIGN.md` |
-| Phase 3 results | `docs/FORESTPAD_PHASE3_RESULTS.md` |
-| Handoff document | `docs/FORESTPAD_HANDOFF_20261214.md` (read-only reference) |
-| Control semantics | `docs/FORESTPAD_CONTROL_SEMANTICS.md` (read-only reference) |
-
-### 1.2 Model Interface (Verified Neutral)
-
-| File | Verified Properties |
-|------|---------------------|
-| `polyddsp/export/nnar.py` | Input: `[f0_Hz, proximity, touch_gate]`, output: mono float32 at 48 kHz |
-| `data_v7.py` loader | Reads 13-channel AIFF, extracts channels 10, 8, 9 (f0, raw sensor, gate) |
-
-**No timer input** is part of the model interface. Timer behavior is internal to
-each Sentire sound environment.
-
-### 1.3 Sentire User Direction (Read-only Reference)
-
-From `/home/marcello/Documents/interactive_ddsp/docs/FORESTPAD_CONTROL_SEMANTICS.md`:
-
-> forestPad model inputs are `[f0_Hz, proximity, touch_gate]`. For realistic
-> forestPad interaction, an active touch means proximity is 1 for the entire
-> touch event. This is a one-way rule: proximity may be nonzero when touch is
-> inactive.
-
-**Verified at:**
-- `/home/marcello/sentire/Sounds/02_forestPad_curve_001.aiff` (read-only source)
-
----
-
-## 2. Evidence and Unknowns
-
-### 2.1 Physical Controller Capture (Observed)
-
-| Observed | Source |
-|----------|--------|
-| JACK server default at 48 kHz / 256 frames | Phase 3 milestone run |
-| NN.ar bufferSize 1024, warmup 4 | Phase 3 milestone run |
-| Five-channel capture format (WAV, FLOAT) | Phase 3 milestone archive |
-| Channel layout: audio, f0_Hz, proximity, touch_gate, marker | `stability_probe.scd` line 79 |
-| Unscaled f0_Hz in channel 1 (up to 220) | Phase 3 report.json `max_abs_sample: 220.0` |
-| Marker in channel 4 (K2A(Impulse.kr)) | Phase 3 stability probe source |
-| DC control steps in channels 2-4 | Phase 3 stability probe fixture |
-
-### 2.2 Sustained Touch Behavior (Known)
-
-| Observation | Source |
-|-------------|--------|
-| User expected modulation after ~3s sustained touch, heard little | Phase 3 results §1 |
-
-**Resolution (Neon verification):**
-
-The modulation behavior is **internal to the Sentire sound environment**,
-governed by timer logic in `02_forestPad_curve_001.aiff` source. The model
-interface accepts only `[f0_Hz, proximity, touch_gate]` as inputs. **No timer
-value is transmitted** over OSC or exposed to the model.
-
-### 2.3 Deferred: Sustained-Touch Comparison
-
-| Topic | Status | Reason |
-|-------|--------|--------|
-| Original-versus-model comparison | Deferred | Requires separate reviewed plan |
-| Modulation measurement | Deferred | Requires separate reviewed plan |
-
----
-
-## 3. Physical-Controller Protocol Design
-
-This track addresses **actual controller capture** (TouchOSC, Sentire, MIDI).
-Do not assume hardware is connected. The goal is to establish protocols for
-synchronized capture and safe post-processing.
-
-### 3.1 Clock-Domain Synchronization
-
-**Requirement:** Unaltered capture clock domains with explicit sync event.
-
-**Protocol:**
-
-1. **JACK server selection:**
-   - Use existing default JACK server (do not start/stop/reconfigure)
-   - Record sample rate and period_frames from `jack_get_sample_rate()` and
-     `jack_get_buffer_size()` at capture start
-   - Log these values in capture metadata
-
-2. **Clock source identification:**
-   - Record JACK transport state at capture start/end (rolling/stop)
-   - Record system wall-clock timestamps for capture start and close
-   - Log both in `meta.json` under `clock_source: "jack_default"` and
-     `wall_clock_start_s`, `wall_clock_end_s`
-
-3. **Explicit sync event:**
-   - Use a single marker impulse at capture start (channel 4)
-   - Do NOT rely on system time alone; JACK transport provides higher
-     temporal resolution
-   - Record marker rate and expected timing in `meta.json`
-
-**Limitations:**
-- JACK clock drift relative to system clock is unquantified
-- Wall-clock and file duration measure different boundaries; do not subtract
-
-### 3.2 Control Capture
-
-**Requirement:** Unaltered recorded controls; preserve source semantics.
-
-**Protocol:**
-
-1. **Capture layout:**
-   ```
-   Channel 0: NN.ar output (audio)
-   Channel 1: f0_Hz (Hz, unscaled; may reach 220)
-   Channel 2: raw sensor (0.0–1.0, Sentire-derived)
-   Channel 3: touch_gate (0.0 or 1.0, Sentire-derived)
-   Channel 4: marker impulse (0.0 or 1.0, K2A conversion)
-   ```
-
-2. **File format:**
-   - WAV, 32-bit float, 48 kHz
-   - Five channels, interleaved
-   - Preserve raw sensor values without scaling
-
-### 3.3 Safe Mono Extraction
-
-**Requirement:** Never play 5ch raw; use safe extraction.
-
-**Protocol:**
-
-1. **Extraction:**
-   - Extract channel 0 (audio output) only
-   - Write as mono 48 kHz WAV
-   - Use 24-bit PCM for listening; 32-bit float for analysis
-
-2. **Verification before playback:**
-   - Check `all_samples_finite: true`
-   - Log peak absolute value
-   - Do not scale or normalize; preserve original amplitude
-   - Reject nonfinite samples and peak >1.0 before conversion
-
-3. **Playback instructions:**
-   - Initial playback at low volume
-   - Monitor for clipping or artifacts
-   - Do not play the five-channel raw capture
-
-### 3.4 Archive and Checksums
-
-**Requirement:** Durable archive with checksums and provenance.
-
-**Protocol:**
-
-1. **Archive destination:**
-   - Use durable path: `/home/marcello/Documents/polyddsp-runs/forestpad-phase4-<timestamp>/`
-   - Do NOT use `/tmp/opencode/` for long-term storage
-
-2. **Checksums:**
-   - SHA-256 for all archived files
-   - Record in `SHA256SUMS` file
-   - Verify all checksums after copy
-
-3. **Metadata manifest:**
-   ```json
-   {
-     "schema_version": 1,
-     "capture": {
-       "frames": <integer>,
-       "channels": 5,
-       "sample_rate": 48000,
-       "duration_s": <float>,
-       "format": "WAV",
-       "subtype": "FLOAT"
-     },
-     "controls": {
-       "f0_max": <float>,
-       "sensor_min": <float>,
-       "sensor_max": <float>,
-       "gate_min": <float>,
-       "gate_max": <float>
-     },
-     "clock": {
-       "source": "jack_default",
-       "wall_start_s": <float>,
-       "wall_end_s": <float>,
-       "jack_sample_rate": 48000,
-       "jack_period_frames": 256
-     },
-     "integrity": {
-       "all_samples_finite": <boolean>,
-       "max_abs_sample": <float>
-     }
-   }
-   ```
-
-### 3.5 Fail-Closed Observer Limitations
-
-**Requirement:** Document observer limitations explicitly.
-
-**Protocol:**
-
-1. **Observer capabilities:**
-   - JACK port snapshots via `jack_get_ports()`
-   - Session member scans via `/proc` filesystem
-   - Best-effort; transient routes cannot be excluded
-
-2. **Limitations (explicit):**
-   - **False-negative rate for transient routing changes is unknown**
-   - Minimum connection duration detectable is unquantified
-   - Graph queries are not atomic
-   - Cannot guarantee zero missed transient routes
-
-3. **Reporting:**
-   - Log `observer_observation: "best effort; transient routes cannot be excluded"`
-   - Do not claim "no routing changes" without quantifying detection limits
-   - Treat observer as supplementary, not definitive
-
-### 3.6 Preflight and Cleanup
-
-**Requirement:** Session-specific user approval; preflight stop cleanup.
-
-**Protocol:**
-
-1. **Preflight checklist:**
-   - Verify JACK server status and configuration
-   - Confirm no live audio is playing
-   - Check archive destination exists and is writable
-   - Verify model file exists and hash matches expectation
-
-2. **Session-specific approval:**
-   - User must explicitly approve each live session
-   - Approval must be recorded in session log
-   - No implicit approval from prior sessions
-
-3. **Stop and cleanup:**
-   - On any preflight failure, abort before starting capture
-   - On any runtime error, stop only owned session processes (NOT shared JACK)
-   - Clean up any temporary files created during session
-   - Log all cleanup actions
-
----
-
-## 4. Sustained-Touch Comparison Protocol (Deferred)
-
-This track is **independently reviewed and separately authorized before live**.
-Do not proceed without explicit user authorization after design review.
-
-### 4.1 Comparison Method (Proposed)
-
-**Requirement:** Matched trajectory, alignment, independent listening, modulation measurements.
-
-**Protocol (design only):**
-
-1. **Trajectory matching:**
-   - Extract controls from original (Sentire) and model capture
-   - Align by time (sample indices) or marker events
-   - Compare time series
-
-2. **Alignment verification:**
-   - Use marker impulses for coarse alignment
-   - Compare control transitions (touch start/stop) for fine alignment
-   - Report timing offsets and jitter
-
-3. **Independent listening:**
-   - Extract mono audio from original and model captures
-   - Use same gain and filtering for fair comparison
-   - Document listening environment and equipment
-
-4. **Modulation measurement (deferred):**
-   - Define modulation metric (RMS, spectral centroid, etc.)
-   - Measure during sustained touch phase
-   - Compare original vs model values
-   - Report statistical significance if applicable
-
----
-
-## 5. Evidence Summary
-
-| Topic | Evidence | Status |
-|-------|----------|--------|
-| Clock domains | JACK default 48 kHz / 256 frames | Observed |
-| Marker semantics | Channel 4 K2A(Impulse.kr) | Verified in source |
-| Model inputs | `[f0_Hz, proximity, touch_gate]` | Verified in `nnar.py` |
-| No timer OSC to model | Not in model interface | Verified |
-
----
-
-## 6. Known Limitations
-
-| Limitation | Impact | Mitigation |
-|------------|--------|------------|
-| Clock drift unquantified | Cannot verify timing alignment | Log both JACK and wall clocks; avoid drift-critical operations |
-| Observer best-effort | May miss transient routes | Document limitation explicitly |
-| DiskOut boundary semantics | Uncertain final buffer handling | Validate frame count post-capture |
-| K2A timing uncalibrated | Marker detection threshold unknown | Use high detection threshold (≥0.5) |
-| No RSS baseline | Cannot detect memory leaks | Log RSS only; no verdict |
-
----
-
-## 7. Protocol Compliance Checklist
-
-**For each physical-controller capture session:**
-
-- [ ] Clock domain verified (JACK default, sample rate/period logged)
-- [ ] Marker impulse recorded at capture start
-- [ ] All five channels captured, raw values preserved
-- [ ] Mono audio extracted (channel 0 only) before any playback
-- [ ] SHA-256 checksums computed for all archived files
-- [ ] Observer limitations documented in capture report
-- [ ] Session-specific user approval recorded
-- [ ] Preflight checklist completed successfully
-- [ ] Post-capture cleanup performed and logged
-
----
-
-## 8. Document Provenance
-
-**Author:** SAIA `saia/qwen3-coder-next` (subagent, design writer)
-**Date:** 14 December 2026
-**Worktree:** `/tmp/opencode/forestpad-phase4-design`
-**Branch:** `orch/forestpad-phase4-w/2-design`
-**Source plan:** `docs/FORESTPAD_PHASE4_PLAN.md`
-**Phase 3 baseline:** `90b2f0ca6cde20e03847e713efd42ed192eaa863`
-
-**Sources reviewed:**
-- `docs/FORESTPAD_PHASE4_PLAN.md` (this worktree)
-- `docs/FORESTPAD_PHASE3_DESIGN.md` (this worktree)
-- `docs/FORESTPAD_PHASE3_RESULTS.md` (this worktree)
-- `docs/FORESTPAD_HANDOFF_20261214.md` (read-only reference)
-- `docs/FORESTPAD_CONTROL_SEMANTICS.md` (read-only reference)
-- `/home/marcello/sentire/Sounds/02_forestPad_curve_001.aiff` (read-only, Neon verified)
-- `/home/marcello/Documents/polyddsp-fork-wt-export/polyddsp/export/nnar.py` (read-only)
-- `/home/marcello/Documents/polyddsp-fork-wt-export/polyddsp/data_v7.py` (read-only)
-
-**User clarifications incorporated:**
-- Timer modulation is internal to Sentire sound environment, not OSC stream
-
----
-
-## 9. Compliance Verification
-
-**This document was created by design writer only. No code, audio, or live
-JACK was invoked. No edits made outside `docs/FORESTPAD_PHASE4_DESIGN.md`.**
-
-**Git verification commands (run before commit):**
-
-```bash
-cd /tmp/opencode/forestpad-phase4-design
-
-# Check worktree status
-git status --porcelain=v1
-
-# Stage explicit file only
-git add docs/FORESTPAD_PHASE4_DESIGN.md
-
-# Show staged diff
-git diff --cached
-
-# Show diffstat
-git diff --cached --stat
-
-# Check for whitespace errors
-git diff --cached --check
-```
-
-**Expected output:**
-- Single file staged: `docs/FORESTPAD_PHASE4_DESIGN.md`
-- No changes to other files
-- No whitespace errors
-- Git status clean except staged file
-
----
-
-## 10. Agent Delegation Log
-
-| Task | Agent | Model | Status |
-|------|-------|-------|--------|
-| Plan review | Project leader | OpenAI GPT-6.1 Terra | Approved (merge 728aa6c) |
-| Protocol design | Design writer | SAIA `saia/qwen3-coder-next` | Complete (this commit) |
-| Evidence verification | Neon (Herdr) | Gemini Neon | Read-only verification |
-
-**This commit includes:**
-- Design writer output only: `docs/FORESTPAD_PHASE4_DESIGN.md`
-- No tests, no imports, no live audio, no control changes
-- No edits to `/home/marcello/Documents/interactive_ddsp`
+# forestPad Phase 4: candidate validation protocols
+
+**Status:** design only; no live session, playback, code change or training is
+authorized. All proposed procedures below are unexecuted and require a
+separately reviewed implementation/session plan. Runtime stability PASS remains
+disabled. Do not assume that a physical controller is connected.
+
+Phase 3 completed locally at `90b2f0ca6cde20e03847e713efd42ed192eaa863`.
+The approved Phase 4 plan was merged locally at
+`728aa6cd3caf90dd422c47a542fe4c8980cd9cae`.
+
+## Evidence and boundaries
+
+- The completed Phase 3 captures used **synthetic controls**. They are not
+  evidence of physical-controller validation; see
+  `docs/FORESTPAD_PHASE3_RESULTS.md`. No physical-controller capture has been
+  established by this investigation.
+- The preserved synthetic harness records five channels: generated audio,
+  frequency control, sensor control, gate and marker. This does not imply
+  that a physical-controller capture path already exists.
+- `/home/marcello/Documents/interactive_ddsp/tests/record_osc.py:1-72`
+  is a generic OSC-to-CSV logger using a monotonic clock. It is a tool, not
+  evidence of a recorded physical-controller session. Relevant actual OSC
+  addresses, message semantics, transport and hardware remain to be established.
+- Marcello clarified that the expected modulation after about three seconds of
+  sustained touch is handled internally by each Sentire sound environment,
+  not by an OSC stream. He prefers to proceed without this feature for now if
+  it is not readily solvable and investigate it later.
+- In `/home/marcello/sentire/Sounds/02_forestPad.scd:12,32,36,78,119-122,152-160`,
+  timer and proximity-related behavior appears in the original implementation;
+  its mapping uses `Sweep.ar` on touch. In the associated export,
+  `/home/marcello/Documents/polyddsp-fork-wt-export/polyddsp/export/nnar.py:3-4,32,89-93`,
+  the model interface accepts root frequency, raw sensor and gate and returns
+  mono audio; it has no separate timer input. The v7 loader records a timer
+  channel among other source channels and reconstructs frontend history
+  (`polyddsp/data_v7.py:43-47,137-169`).
+- The cause of the limited modulation heard in the generated ramp30 file is
+  **uninvestigated**. Neither the absence of a separate timer input nor the
+  listening observation proves that modeling this behavior is impossible.
+
+## Track A: physical-controller validation — proposal
+
+The purpose is to establish what controls arrive from the real controller and
+how the model responds, while preserving recorded controls unchanged. It is
+not a 200-cycle or ten-minute stability test.
+
+### Design prerequisites
+
+1. Establish the controller, Sentire and model mapping from actual
+   documentation and, during a separately authorized session, observed
+   messages. Record message names, units, timing and provenance; do not invent
+   an OSC timer or assume a particular hardware connection.
+2. Select a capture architecture and specify channel mapping and clock
+   domains before execution. A single-clock SuperCollider capture may avoid
+   cross-device alignment only if all required streams really are captured
+   on that clock; demonstrate that in the separately reviewed plan.
+3. If independent OSC and audio clocks are used, design a common synchronization
+   event visible in **both** streams. An audio-only marker is insufficient.
+   Consider anchors at start and end, record their detection uncertainty and
+   assess offset and potential drift; do not claim precise alignment without
+   evidence. The existing logger and harness have not been established to
+   implement this combined procedure.
+4. Any routing, recording, observer, logging or analysis adaptation needs its
+   own reviewed implementation plan. Preserve the existing controls and raw
+   files; do not add control-relationship checks.
+
+### Candidate session safeguards
+
+- Require independent review and explicit user authorization for the
+  particular session. Verify model identity against SHA-256
+  `2d61e6704596a864a5505173cbfb8fdbdbd8afc5c410d31cbf199125ec3bdcf0`
+  where that model is selected.
+- If reusing the preserved harness, verify its native observer adapter and
+  compile-only preflight, and check the existing default JACK configuration
+  at 48 kHz / 256 frames. Use `JACK_NO_START_SERVER=1` and the harness's
+  `SC_JACK_DEFAULT_INPUTS/OUTPUTS` safeguards as applicable. Never start, stop,
+  or reconfigure the shared JACK server as part of this proposal.
+- The observer is best effort, snapshots are non-atomic, and transient routes
+  cannot be ruled out. Its shared-server connection callback can abort on
+  unrelated graph changes; a quiet graph is a precaution, not proof.
+- Specify fail-closed stop conditions and identify and clean up **only
+  processes owned by the session**, using the reviewed harness's identity
+  safeguards where applicable. Do not terminate unrelated processes.
+- Preserve raw capture and control logs in a fresh durable directory under
+  `/home/marcello/Documents/polyddsp-runs/`, with source/version information,
+  clock and synchronization evidence, manifest and `SHA256SUMS`. Verify
+  checksums independently. Numeric acceptance criteria remain uncalibrated.
+- Never play a raw five-channel capture: it may contain unscaled controls.
+  For listening, separately extract audio channel 0 only, at unity gain;
+  reject non-finite samples and peaks above 1.0 before PCM conversion, verify
+  the mono file against source, and start playback at low volume.
+
+## Track B: sustained-touch comparison — deferred
+
+This is important but **not a prerequisite for proceeding** with the core
+controller-validation design. The Phase 3 listening feedback and relevant
+audio remain in
+`/home/marcello/Documents/polyddsp-runs/forestpad-phase3-ramp30-20261214/`.
+
+A future separately reviewed and explicitly authorized plan could compare
+the original sound and the model using a documented matched trajectory,
+captured controls, justified alignment, safe mono listening files and
+predefined exploratory modulation measurements. It should report uncertainty
+and limitations rather than infer a cause from a single listening impression.
+Potential model or training changes require their own reviewed plan. No such
+comparison or change is authorized by this document.
+
+## Handoff and next gates
+
+The design and resulting artifacts require independent high-level review and
+user proof approval before local integration. Any future live work needs a
+separate session-specific approval. No push, PR, merge to the protected
+starting branch, or control modification is authorized. Record results,
+delegation, the draft-review issues and remaining uncertainties in the Phase 4
+results document.
