@@ -153,6 +153,16 @@ def test_truncation_counts_all_runs(inputs):
         assert region == summary(4, 4, [(2, 2), (5, 5)], True)
 
 
+def test_many_transitions_capped_summary(inputs):
+    data = np.zeros((20000, 5), dtype=np.float32)
+    data[:, 0] = 0.5
+    data[::2, 4] = 1.0
+    write_audio(inputs, data)
+    result = analyze(inputs, block_frames=257, max_runs=2)
+    for region in result["marker"]["regions"].values():
+        assert region == summary(10000, 10000, [(0, 0), (2, 2)], True)
+
+
 @pytest.mark.parametrize("channel,value", [(0, np.nan), (0, np.inf),
                                            (1, np.nan), (4, np.inf)])
 def test_nonfinite_rejected(inputs, channel, value):
