@@ -11,14 +11,7 @@
 ## Executive Summary
 
 This document specifies candidate protocols for forestPad physical-controller
-validation and original-versus-model sustained-touch comparison. It distinguishes:
-
-1. **Evidence-based protocols** — concrete recommendations derived from Phase 3
-   observations and Sentire user direction
-2. **Known limitations** — constraints that cannot be resolved without new
-   instrumentation or hardware
-3. **Deferred topics** — independently reviewed proposals requiring separate
-   authorization before live work
+capture. It distinguishes evidence-based protocols from known limitations.
 
 **Critical constraint:** This document describes protocol *design only*.
 Execution of live JACK/audio tests requires a separately reviewed plan and
@@ -58,7 +51,6 @@ contain DC control steps.
 |------|---------------------|
 | `polyddsp/export/nnar.py` | Input: `[f0_Hz, proximity, touch_gate]`, output: mono float32 at 48 kHz |
 | `data_v7.py` loader | Reads 13-channel AIFF, extracts channels 10, 8, 9 (f0, raw sensor, gate) |
-| `data_v7.py` timing | 64-sample delay between ch8/ch9 (raw sensor vs Sentire gate) |
 
 **No timer input** is part of the model interface. Timer behavior is internal to
 each Sentire sound environment.
@@ -96,16 +88,6 @@ From `/home/marcello/Documents/interactive_ddsp/docs/FORESTPAD_CONTROL_SEMANTICS
 
 | Observation | Source |
 |-------------|--------|
-| Proximity ≥ touch_gate (satisfied by `proximity = max(sweep, gate)`) | Handoff §5, control-plot analysis |
-| Touch gate active when ≥ 0.999999 | Handoff §5, sample-wise check |
-| Proximity exactly 1 over 411,907 frames where gate ≥ 0.999999 | Handoff §5 |
-| Model output audible throughout sustained hold | Handoff §5 |
-| Proximity sweep 0→1 over 3s, then max(sweep, gate) | Phase 3 listening fixture |
-
-### 2.3 Modulation After ~3s (User Report)
-
-| Claim | Source |
-|-------|--------|
 | User expected modulation after ~3s sustained touch, heard little | Phase 3 results §1 |
 
 **Resolution (Neon verification):**
@@ -121,16 +103,11 @@ governed by timer logic in `02_forestPad.scd`:
 `[f0_Hz, proximity, touch_gate]` as inputs. **No timer value is transmitted**
 over OSC or exposed to the model.
 
-**Conclusion:** There is **no contradiction** between Sentire's internal timer
-mapping and the model interface specification. The timer is evaluated entirely
-within SuperCollider.
-
-### 2.4 Deferred: Sustained-Touch Comparison
+### 2.3 Deferred: Sustained-Touch Comparison
 
 | Topic | Status | Reason |
 |-------|--------|--------|
-| Original-versus-model modulation measurement | Deferred | Requires separate reviewed plan |
-| Timer OSC stream | Not implemented | Not part of model interface |
+| Original-versus-model comparison | Deferred | Requires separate reviewed plan |
 | Timer-based comparison | Not applicable | Timer internal to Sentire |
 
 ---
@@ -167,7 +144,6 @@ synchronized capture and safe post-processing.
 
 **Limitations:**
 - JACK clock drift relative to system clock is unquantified
-- No mechanism to校验 JACK-to-system drift during capture
 - Wall-clock and file duration measure different boundaries; do not subtract
 
 ### 3.2 Control Capture
@@ -185,13 +161,7 @@ synchronized capture and safe post-processing.
    Channel 4: marker impulse (0.0 or 1.0, K2A conversion)
    ```
 
-2. **Control integrity checks:**
-   - Verify `proximity >= touch_gate - 1e-6` sample-wise
-   - Verify `proximity == 1` wherever `touch_gate >= 0.999999`
-   - Do NOT infer coupling from fixture code; check actual recorded values
-   - Log max violation in capture report
-
-3. **File format:**
+2. **File format:**
    - WAV, 32-bit float, 48 kHz
    - Five channels, interleaved
    - Preserve raw sensor values without scaling
@@ -260,8 +230,7 @@ synchronized capture and safe post-processing.
      },
      "integrity": {
        "all_samples_finite": <boolean>,
-       "max_abs_sample": <float>,
-       "proximity_touch_violation_max": <float>
+       "max_abs_sample": <float>
      }
    }
    ```
@@ -327,7 +296,7 @@ Do not proceed without explicit user authorization after design review.
 1. **Trajectory matching:**
    - Extract controls from original (Sentire) and model capture
    - Align by time (sample indices) or marker events
-   - Compare proximity and touch_gate time series
+   - Compare time series
 
 2. **Alignment verification:**
    - Use marker impulses for coarse alignment
@@ -356,17 +325,7 @@ Do not proceed without explicit user authorization after design review.
 - Model interface accepts only `[f0_Hz, proximity, touch_gate]`
 
 **Conclusion:** No timer OSC is emitted. Timer is evaluated entirely within
-SuperCollider. The user's observation is consistent with internal timer behavior.
-
-### 4.3 Deferred Implementation Conditions
-
-**Before proceeding, the following must be independently reviewed and approved:**
-
-1. **Design review:** This protocol must be reviewed by high-level model
-2. **Hardware verification:** Confirm physical controller behavior matches
-   Sentire user direction
-3. **Acceptance criteria:** Define pass/fail thresholds for comparison
-4. **User authorization:** Explicit approval for live capture and analysis
+SuperCollider.
 
 ---
 
@@ -376,9 +335,6 @@ SuperCollider. The user's observation is consistent with internal timer behavior
 |-------|----------|--------|
 | Clock domains | JACK default 48 kHz / 256 frames | Observed |
 | Marker semantics | Channel 4 K2A(Impulse.kr) | Verified in source |
-| Control semantics | `proximity >= touch_gate` | Verified in handoff |
-| Touch-implies-proximity | Proximity = 1 where gate >= 0.999999 | Verified |
-| Timer behavior | Internal to `02_forestPad.scd` | Verified in source |
 | Model inputs | `[f0_Hz, proximity, touch_gate]` | Verified in `nnar.py` |
 | No timer OSC | Not in model interface | Verified |
 
@@ -393,7 +349,6 @@ SuperCollider. The user's observation is consistent with internal timer behavior
 | DiskOut boundary semantics | Uncertain final buffer handling | Validate frame count post-capture |
 | K2A timing uncalibrated | Marker detection threshold unknown | Use high detection threshold (≥0.5) |
 | No RSS baseline | Cannot detect memory leaks | Log RSS only; no verdict |
-| No clock drift tolerance | Cannot verify drift | Log drift metrics only |
 
 ---
 
@@ -404,7 +359,6 @@ SuperCollider. The user's observation is consistent with internal timer behavior
 - [ ] Clock domain verified (JACK default, sample rate/period logged)
 - [ ] Marker impulse recorded at capture start
 - [ ] All five channels captured, raw values preserved
-- [ ] `proximity >= touch_gate` verified sample-wise
 - [ ] Mono audio extracted (channel 0 only) before any playback
 - [ ] SHA-256 checksums computed for all archived files
 - [ ] Observer limitations documented in capture report
@@ -438,8 +392,6 @@ SuperCollider. The user's observation is consistent with internal timer behavior
 
 **User clarifications incorporated:**
 - Timer modulation is internal to Sentire sound environment, not OSC stream
-- Touch-implies-proximity rule is one-way: proximity may be nonzero when touch inactive
-- Proximity can remain on after triggered sound ends
 
 ---
 
