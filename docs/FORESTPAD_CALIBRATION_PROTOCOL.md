@@ -1,9 +1,9 @@
 # forestPad Calibration Protocol
 
-**Branch:** `orch/forestpad-phase2-w/2-calibration`  
-**Document type:** Calibration specification (design only, not execution authorization)  
-**Runtime PASS status:** DISABLED pending independently reviewed calibration  
-**Date:** 14 December 2026  
+**Branch:** `orch/forestpad-phase2-w/2-calibration`
+**Document type:** Calibration specification (design only, not execution authorization)
+**Runtime PASS status:** DISABLED pending independently reviewed calibration
+**Date:** 14 December 2026
 
 ---
 
@@ -179,8 +179,8 @@ From `run/report.json`:
 
 ### 2.1 DiskOut Boundaries
 
-**Current status:** UNRESOLVED  
-**Source:** `report.json` field `unresolved` — "DiskOut frame multiple and final partial-buffer/tail behavior"  
+**Current status:** UNRESOLVED
+**Source:** `report.json` field `unresolved` — "DiskOut frame multiple and final partial-buffer/tail behavior"
 **Source:** `scripts/forestpad_stability/verify_wav.py` line 14 — same text in `UNRESOLVED` tuple
 
 **What is unknown:**
@@ -202,8 +202,8 @@ diskBuf.write(probePath, "wav", "float", 0, 0, true);
 
 ### 2.2 Marker Alignment and Shape
 
-**Current status:** UNRESOLVED  
-**Source:** `report.json` field `unresolved` — "Impulse.kr/K2A marker timing, shape, and detection threshold"  
+**Current status:** UNRESOLVED
+**Source:** `report.json` field `unresolved` — "Impulse.kr/K2A marker timing, shape, and detection threshold"
 **Source:** `verify_wav.py` line 15 — "marker onset/count/spacing semantics"
 
 **What is unknown:**
@@ -229,7 +229,7 @@ marka = K2A.ar(markkr);
 
 ### 2.3 Initial vs Steady Latency
 
-**Current status:** UNRESOLVED  
+**Current status:** UNRESOLVED
 **Source:** `report.json` field `unresolved` — "model-specific RMS, leading latency, gap semantics, and gate response thresholds"
 
 **What is unknown:**
@@ -250,8 +250,8 @@ warmup = ("FP_STAB_WARMUP".getenv ? "4").asInteger;
 
 ### 2.4 Control Coupling and Missing Touch
 
-**Current status:** VERIFIED for listening run, requires ongoing validation  
-**Source:** `FORESTPAD_CONTROL_SEMANTICS.md` — "proximity >= touch_gate - 1e-6"  
+**Current status:** VERIFIED for listening run, requires ongoing validation
+**Source:** `FORESTPAD_CONTROL_SEMANTICS.md` — "proximity >= touch_gate - 1e-6"
 **Source:** `listening/manifest.json` — `coupling_max_gate_minus_proximity: 0.0`
 
 **What is known (listening run):**
@@ -271,7 +271,7 @@ warmup = ("FP_STAB_WARMUP".getenv ? "4").asInteger;
 
 ### 2.5 RMS/Peak/Gap/Dropout and Release
 
-**Current status:** UNRESOLVED  
+**Current status:** UNRESOLVED
 **Source:** `report.json` field `unresolved` — "model-specific RMS, leading latency, gap semantics, and gate response thresholds"
 
 **What is known (listening run):**
@@ -291,8 +291,8 @@ warmup = ("FP_STAB_WARMUP".getenv ? "4").asInteger;
 
 ### 2.6 RSS Baselines and Trend
 
-**Current status:** OBSERVED only, no thresholds  
-**Source:** `report.json` — `scsynth_rss_kib_max: 296772`, `scsynth_rss_samples: 272`  
+**Current status:** OBSERVED only, no thresholds
+**Source:** `report.json` — `scsynth_rss_kib_max: 296772`, `scsynth_rss_samples: 272`
 **Source:** `verify_wav.py` — "memory RSS is observed only; no leak threshold or synth-count baseline is implemented"
 
 **What is known (listening run):**
@@ -311,8 +311,8 @@ warmup = ("FP_STAB_WARMUP".getenv ? "4").asInteger;
 
 ### 2.7 Clock Drift/Uncertainty
 
-**Current status:** UNRESOLVED  
-**Source:** `report.json` field `unresolved` — "continuous capture clock/frame drift acceptance"  
+**Current status:** UNRESOLVED
+**Source:** `report.json` field `unresolved` — "continuous capture clock/frame drift acceptance"
 **Source:** `verify_wav.py` line 16 — "capture clock drift acceptance"
 
 **What is known (listening run):**
@@ -332,8 +332,8 @@ warmup = ("FP_STAB_WARMUP".getenv ? "4").asInteger;
 
 ### 2.8 Observer/Routing Limits
 
-**Current status:** BEST-EFFORT ONLY  
-**Source:** `report.json` field `monitoring.observation` — "best effort; transient routes cannot be excluded"  
+**Current status:** BEST-EFFORT ONLY
+**Source:** `report.json` field `monitoring.observation` — "best effort; transient routes cannot be excluded"
 **Source:** `jack_observer.py` docstring — "Graph queries are not atomic and are supplemented by callbacks and repeated checks"
 
 **What is known:**
@@ -352,7 +352,7 @@ warmup = ("FP_STAB_WARMUP".getenv ? "4").asInteger;
 
 ### 2.9 Physical Controller Validation
 
-**Current status:** NOT VALIDATED  
+**Current status:** NOT VALIDATED
 **Source:** `FORESTPAD_HANDOFF_20261214.md` §8 — "Separately validate real physical controller/TouchOSC/Sentire streams against touch-implies-proximity"
 
 **What is unknown:**
@@ -532,10 +532,10 @@ return "INCONCLUSIVE", checks
 
 ## 8. Document Provenance
 
-**Author:** SAIA Qwen3.5-397B-A17B (subagent)  
-**Date:** 14 December 2026 (revised)  
-**Worktree:** `/tmp/opencode/forestpad-phase2-calibration`  
-**Branch:** `orch/forestpad-phase2-w/2-calibration`  
+**Author:** SAIA Qwen3.5-397B-A17B (subagent)
+**Date:** 14 December 2026 (revised)
+**Worktree:** `/tmp/opencode/forestpad-phase2-calibration`
+**Branch:** `orch/forestpad-phase2-w/2-calibration`
 
 **Sources reviewed:**
 - `/home/marcello/Documents/interactive_ddsp/docs/FORESTPAD_HANDOFF_20261214.md`
