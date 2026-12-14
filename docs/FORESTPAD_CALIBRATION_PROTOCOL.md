@@ -15,7 +15,7 @@ This document specifies the calibration criteria required to enable runtime PASS
 2. **Unknowns requiring calibration** — semantics not yet established
 3. **Tentative future methods** — proposed validation approaches requiring separate high-level review
 
-**Critical constraint:** This document describes calibration *design only*. Execution of live JACK/audio tests requires a separately reviewed plan and explicit user authorization. Never play five-channel captures directly (channel 0 contains unscaled f0 control up to 220 Hz, not normalized audio).
+**Critical constraint:** This document describes calibration *design only*. Execution of live JACK/audio tests requires a separately reviewed plan and explicit user authorization. Never play five-channel captures directly (channel 0 contains NN.ar audio output, not normalized for direct playback; other channels contain controls).
 
 ---
 
@@ -27,12 +27,12 @@ This document specifies the calibration criteria required to enable runtime PASS
 
 | File | SHA-256 | Purpose |
 |------|---------|---------|
-| `listening/forestpad_generated_mono.wav` | `e9331a2c7f00c2f0ca4efa78db06b786ca96f784f4d1d63c27416ff8ba6c9723` | Accepted model audio (mono) |
+| `listening/forestpad_generated_mono.wav` | `e9331a2c7f00c2f0ca4efa78db06b786ca96f784f4d1d63c27416ff8ba6c9723` | Accepted model audio (mono, extracted from capture) |
 | `listening/forestpad_timeline.png` | `063ea1e7764509729fed37e6891e2b31ef9b0b530b59f40cdbbbe4eb2f4664d8` | Waveform + control visualization |
 | `listening/forestpad_controls_sonified_stereo.wav` | `fbb4e0d37c440f3eaf4055b14102746f17cde5f09b4bd22f87235c5c29b9e345` | Synthetic control reference only |
-| `run/capture.wav` | `9c960127a3ea07f5c275adea04eee890421224582806dd23dd2ab75ea2545d70` | Five-channel raw capture (DO NOT PLAY) |
-| `run/report.json` | See §1.2 | Harness verdict and metadata |
-| `run/meta.json` | `{"probe_completed": true, ...}` | Probe completion status |
+| `run/capture.wav` | `9c960127a3ea07f5c275adea04eee890421224582806dd23dd2ab75ea2545d70` | Five-channel raw capture (DO NOT PLAY directly) |
+| `run/report.json` | See §1.3 | Harness verdict and metadata |
+| `run/meta.json` | See §1.4 | Probe completion status |
 | `run/progress.txt` | 8 lines | Boot/recording timeline |
 
 **Source:** Handoff document `/home/marcello/Documents/interactive_ddsp/docs/FORESTPAD_HANDOFF_20261214.md` §4.
@@ -47,7 +47,7 @@ This document specifies the calibration criteria required to enable runtime PASS
 
 ### 1.3 Run Configuration (Observed)
 
-From `run/report.json`:
+From `run/report.json` — verified keys:
 
 ```json
 {
@@ -57,6 +57,7 @@ From `run/report.json`:
   "jack_client_name": "forestpad_91c3090224",
   "nn_buffer": 1024,
   "nn_warmup": 4,
+  "output": "/tmp/opencode/forestpad-touch-coupled.9mLI9Ewq/run",
   "jack_configuration": {
     "server": "default",
     "sample_rate": 48000,
@@ -67,7 +68,7 @@ From `run/report.json`:
 
 ### 1.4 Capture Metadata (Observed)
 
-From `run/report.json` field `checks`:
+From `run/report.json` field `checks` — verified keys:
 
 ```json
 {
@@ -82,9 +83,26 @@ From `run/report.json` field `checks`:
 }
 ```
 
-**Note:** `max_abs_sample: 220.0` confirms channel 0 contains f0 in Hz (unscaled), not normalized audio.
+**Note:** `max_abs_sample: 220.0` indicates at least one channel contains unscaled values up to 220 (consistent with f0_Hz control in channel 1).
 
-### 1.5 Control Coupling Verification (Observed)
+### 1.5 Five-Channel Probe Layout (From Source)
+
+From `scripts/forestpad_stability/stability_probe.scd` line 81:
+
+```supercollider
+Out.ar(busIndex, [output, f0a, sensa, gatea, marka]);
+```
+
+**Channel order (zero-indexed):**
+- **Channel 0:** `output` — NN.ar audio output (model synthesis)
+- **Channel 1:** `f0a` — f0_Hz control (DC.kr(220.0) in listening run)
+- **Channel 2:** `sensa` — proximity/sensor control (Line.kr sweep 0.2→0.9)
+- **Channel 3:** `gatea` — touch_gate (LFPulse or Line.kr)
+- **Channel 4:** `marka` — marker impulse (Impulse.kr via K2A)
+
+**Source:** `stability_probe.scd` lines 64-82 (fixture function definition).
+
+### 1.6 Control Coupling Verification (Observed)
 
 From `listening/manifest.json`:
 
@@ -95,11 +113,13 @@ From `listening/manifest.json`:
 }
 ```
 
-**Interpretation:** Sample-wise verification found `max(touch_gate - proximity) = 0`, satisfying the control semantics rule that active touch requires proximity = 1.
+**Interpretation:** Sample-wise verification of captured controls found `max(touch_gate - proximity) = 0.0`.
 
-**Source:** `FORESTPAD_CONTROL_SEMANTICS.md` — "For generated or recorded test controls, verify sample-wise that `proximity >= touch_gate - 1e-6`."
+**Source:** `FORESTPAD_CONTROL_SEMANTICS.md` — rule: `proximity >= touch_gate - 1e-6`.
 
-### 1.6 Process Timeline (Observed)
+**Limitation:** This check alone does not establish test non-vacuity (e.g., all-zero controls would also satisfy). The handoff document separately reports verified touch plateaus and proximity = 1 during active touch (411,907 frames). See `FORESTPAD_HANDOFF_20261214.md` §3.
+
+### 1.7 Process Timeline (Observed)
 
 From `run/progress.txt`:
 
@@ -114,11 +134,15 @@ heartbeat elapsed=15
 capture_closed wall=18.032519406
 ```
 
-**Wall-clock vs frame duration:** 18.032519406 s (wall) vs 18.021333 s (frames at 48 kHz). Difference ≈ 11 ms unaccounted.
+**Observed durations:**
+- Wall-clock (progress.txt): 18.032519406 s
+- Frame-based (report.json): 18.021333 s (865,024 / 48,000)
 
-### 1.7 Monitoring Statistics (Observed)
+**Note:** These measure different boundaries (boot-to-close vs. file duration) and are not directly comparable for clock drift analysis.
 
-From `run/report.json` field `monitoring`:
+### 1.8 Monitoring Statistics (Observed)
+
+From `run/report.json` field `monitoring` — verified keys:
 
 ```json
 {
@@ -129,13 +153,14 @@ From `run/report.json` field `monitoring`:
   "quiet_s": 0.254677,
   "close_verified": true,
   "observed_exit_code": 0,
-  "reaped_exit_code": 0
+  "reaped_exit_code": 0,
+  "observation": "best effort; transient routes cannot be excluded"
 }
 ```
 
-**Interpretation:** Observer polled 329 times over ~18 s ≈ 18 Hz scan rate. 272 successful port snapshots.
+**Source verification:** Keys match raw `report.json`. Do not assume scans cover only capture wall time or that RSS samples equal snapshot count.
 
-### 1.8 Memory RSS (Observed)
+### 1.9 Memory RSS (Observed)
 
 From `run/report.json`:
 
@@ -146,7 +171,7 @@ From `run/report.json`:
 }
 ```
 
-**Observed peak:** 296,772 KiB ≈ 290 MiB. Sampled 272 times (once per successful snapshot).
+**Observed peak:** 296,772 KiB ≈ 290 MiB. Sampled 272 times (timing unspecified in report).
 
 ---
 
@@ -159,28 +184,19 @@ From `run/report.json`:
 **Source:** `scripts/forestpad_stability/verify_wav.py` line 14 — same text in `UNRESOLVED` tuple
 
 **What is unknown:**
-- Exact DiskOut buffer size used (probe allocates 65536 frames, §1.4)
+- Exact DiskOut buffer size behavior during circular write
 - Whether final partial buffer is flushed
-- How trailing silence or truncated frames are handled
-- Relationship between `DiskOut.ar(bufnum, In.ar(busnum, 5))` and actual file length
+- How trailing frames are handled
+- Relationship between buffer wraps and file length
 
-**Probe code reference:** `scripts/forestpad_stability/stability_probe.scd` lines 183-187:
+**Probe code reference:** `stability_probe.scd` lines 183-187:
 ```supercollider
 diskBuf = Buffer.alloc(server, 65536, 5);
 ...
 diskBuf.write(probePath, "wav", "float", 0, 0, true);
 ```
 
-**Calibration requirement:** Independent verification that 865,024 frames matches expected DiskOut behavior for 18.021333 s at 48 kHz with 65,536-frame circular buffer.
-
-**Offline calculation:**
-```
-865024 frames / 48000 Hz = 18.021333... s ✓
-65536 / 48000 = 1.365333... s per buffer cycle
-18.021333 / 1.365333 ≈ 13.2 cycles
-```
-
-**Red flag:** If DiskOut wraps mid-write without proper flush, final ~0.2 cycles (~275 ms) could be corrupted or truncated.
+**Calibration requirement:** Independent verification of DiskOut boundary behavior for long captures.
 
 ---
 
@@ -192,28 +208,22 @@ diskBuf.write(probePath, "wav", "float", 0, 0, true);
 
 **What is unknown:**
 - Exact sample positions of marker impulses
-- Whether `Impulse.kr(1/60)` (cycle mode) or `LFPulse.kr(0.05, 0.5, 0.5)` (continuous mode) aligns with audio frame boundaries
-- K2A conversion delay (one control cycle = 256 frames at block size 256)
+- K2A conversion timing characteristics (uncalibrated)
 - Detection threshold for marker presence in channel 4
+- Marker rate per mode (requires source verification)
 
-**Probe code reference:** `stability_probe.scd` lines 64-82:
+**Probe code reference:** `stability_probe.scd` lines 73-77, 155-157:
 ```supercollider
-markkr = Impulse.kr(markerRate);  // markerRate = 1/60 in continuous mode
+markkr = Impulse.kr(markerRate);
 ...
 marka = K2A.ar(markkr);
 ...
-output = NN(\fp, \forward).ar([f0a, sensa, gatea], ...);
-Out.ar(busIndex, [output, f0a, sensa, gatea, marka]);
+// continuous mode: markerRate = 1/60
 ```
 
-**Channel layout (5 channels):**
-- Channel 0: f0_Hz (0-220, unscaled)
-- Channel 1: proximity (0.2-0.9 in listening run)
-- Channel 2: touch_gate (0 or 1)
-- Channel 3: NN.ar output (audio, peak 0.387 in listening run)
-- Channel 4: marker (Impulse.kr via K2A)
+**Channel layout:** Marker is in channel 4 (see §1.5).
 
-**Calibration requirement:** Sample-accurate marker detection algorithm with known false-positive rate.
+**Calibration requirement:** Sample-accurate marker detection algorithm with characterized timing.
 
 ---
 
@@ -226,7 +236,7 @@ Out.ar(busIndex, [output, f0a, sensa, gatea, marka]);
 - NN warmup = 4 (configured) but actual samples discarded
 - Buffering delay from `NN.ar(..., bufferSize: 1024, warmup: 4)`
 - Control-to-audio latency (f0/proximity/touch change → audio response)
-- Whether first 4 × 1024 = 4096 frames are valid audio or silence
+- Whether first warmup frames are valid audio or silence
 
 **Probe code reference:** `stability_probe.scd` lines 17-18:
 ```supercollider
@@ -234,15 +244,7 @@ bufSize = ("FP_STAB_BUFSIZE".getenv ? "1024").asInteger;
 warmup = ("FP_STAB_WARMUP".getenv ? "4").asInteger;
 ```
 
-**Offline calculation:**
-```
-NN buffer: 1024 frames = 21.333 ms at 48 kHz
-Warmup: 4 buffers = 4096 frames = 85.333 ms
-Block size: 256 frames = 5.333 ms
-Minimum control-to-audio latency: ≥ 1 block = 5.333 ms
-```
-
-**Calibration requirement:** Measure step response (touch_gate 0→1) and quantify steady-state vs transient latency.
+**Calibration requirement:** Measure step response and quantify latency characteristics.
 
 ---
 
@@ -253,12 +255,12 @@ Minimum control-to-audio latency: ≥ 1 block = 5.333 ms
 **Source:** `listening/manifest.json` — `coupling_max_gate_minus_proximity: 0.0`
 
 **What is known (listening run):**
-- Sample-wise check: `max(touch_gate - proximity) = 0.0` ✓
-- Proximity = 1 wherever touch_gate ≥ 0.999999 (411,907 frames)
+- Sample-wise check: `max(touch_gate - proximity) = 0.0`
+- Handoff reports proximity = 1 during active touch (411,907 frames)
 
 **What requires validation:**
 - Physical TouchOSC/Sentire streams (not yet validated against rule)
-- Whether synthetic fixture `proximity = max(proximity_sweep, touch_gate)` matches real controller behavior
+- Whether synthetic fixture matches real controller behavior
 - Edge cases: touch release, proximity fade, sensor noise
 
 **Source:** `FORESTPAD_HANDOFF_20261214.md` §3 — earlier scratch capture had "proximity zero during touch" (physically unrealistic, not generalized).
@@ -273,35 +275,15 @@ Minimum control-to-audio latency: ≥ 1 block = 5.333 ms
 **Source:** `report.json` field `unresolved` — "model-specific RMS, leading latency, gap semantics, and gate response thresholds"
 
 **What is known (listening run):**
-- Generated peak: 0.387426 (channel 3, from `listening/manifest.json`)
+- Generated peak: 0.387426 (from `listening/manifest.json`)
 - Proximity range: 0.2 to 0.9 (sweep, from `stability_probe.scd` line 66)
-- Touch pattern: LFPulse at 0.05 Hz, 50% duty (lines 68-70)
+- Touch pattern: LFPulse.kr(0.05, 0.5, 0.5) in continuous mode
 
 **What is unknown:**
 - RMS amplitude expectations for given proximity/touch inputs
 - Acceptable dropout duration (audio gaps during continuous touch)
 - Release tail behavior (touch 1→0 → decay time)
 - Gap semantics: is silence between pulses expected or a defect?
-
-**Probe code reference:** `stability_probe.scd` lines 65-70:
-```supercollider
-senskr = Line.kr(0.2, 0.9, (duration - 30).max(5));  // proximity sweep
-gatekr = if(cycleMode) {
-    Line.kr(0, 1, 0.2) >= 0.5
-} {
-    LFPulse.kr(0.05, 0.5, 0.5)  // 20-second period, 50% duty = 10s on, 10s off
-};
-```
-
-**Offline calculation (listening run, 18 s continuous mode):**
-```
-LFPulse.kr(0.05, 0.5, 0.5):
-  Period: 1/0.05 = 20 s
-  Phase: 0.5 (starts at midpoint)
-  Width: 0.5 (50% duty)
-Expected: touch high for ~10 s, low for ~10 s
-Actual run: 18 s, so ~8-9 s touch, ~9-10 s silence
-```
 
 **Calibration requirement:** Define RMS/peak thresholds per proximity value; specify acceptable dropout duration and release envelope.
 
@@ -311,28 +293,19 @@ Actual run: 18 s, so ~8-9 s touch, ~9-10 s silence
 
 **Current status:** OBSERVED only, no thresholds  
 **Source:** `report.json` — `scsynth_rss_kib_max: 296772`, `scsynth_rss_samples: 272`  
-**Source:** `verify_wav.py` line 45 — "memory RSS is observed only; no leak threshold or synth-count baseline is implemented"
+**Source:** `verify_wav.py` — "memory RSS is observed only; no leak threshold or synth-count baseline is implemented"
 
 **What is known (listening run):**
 - Peak RSS: 296,772 KiB ≈ 290 MiB
-- Samples: 272 (one per successful snapshot)
-- Duration: 18.021333 s
+- Samples: 272
 
 **What is unknown:**
-- Acceptable RSS growth rate (KiB/s)
+- Acceptable RSS growth rate
 - Baseline RSS at t=0 vs t=end
 - Memory leak detection threshold
 - Synth count baseline (not implemented)
 
-**Offline calculation:**
-```
-If RSS linear growth from 0 to 290 MiB over 18 s:
-  Growth rate: 290 / 18 ≈ 16 MiB/s (UNACCEPTABLE if real)
-More likely: initial allocation + small growth
-Need: t=0 RSS, t=end RSS, slope
-```
-
-**Calibration requirement:** Establish baseline RSS for 10-minute test; define leak threshold (e.g., >1 MiB/min growth = FAIL).
+**Calibration requirement:** Establish baseline RSS for long tests; define leak threshold (TBD).
 
 ---
 
@@ -343,22 +316,17 @@ Need: t=0 RSS, t=end RSS, slope
 **Source:** `verify_wav.py` line 16 — "capture clock drift acceptance"
 
 **What is known (listening run):**
-- Wall-clock duration: 18.032519406 s (`progress.txt`)
-- Frame duration: 18.021333 s (`report.json`)
-- Difference: 11.186 ms (0.062% drift)
+- Wall-clock duration (progress.txt): 18.032519406 s
+- Frame duration (report.json): 18.021333 s
 
 **What is unknown:**
-- Acceptable drift threshold (ms per minute)
+- Acceptable drift threshold
 - Source of drift: JACK sample clock vs system clock vs SC scheduler
-- Whether 11 ms over 18 s is normal or indicates a problem
+- Whether wall-clock and file duration share synchronized boundaries (they do not)
 
-**Offline calculation:**
-```
-Drift rate: 11.186 ms / 18.021333 s = 0.62 ms/s = 37 ms/min
-Projected 10-minute drift: 370 ms (6.2 s at 60 BPM)
-```
+**Note:** Wall-clock time (capture_closed) and file duration measure different boundaries and cannot be directly compared for drift analysis without paired boundary synchronization.
 
-**Calibration requirement:** Define maximum acceptable drift (e.g., <10 ms/min for musical applications).
+**Calibration requirement:** Define drift measurement methodology and acceptable tolerance (TBD).
 
 ---
 
@@ -369,16 +337,14 @@ Projected 10-minute drift: 370 ms (6.2 s at 60 BPM)
 **Source:** `jack_observer.py` docstring — "Graph queries are not atomic and are supplemented by callbacks and repeated checks"
 
 **What is known:**
-- Observer polls at ~18 Hz (329 scans / 18 s)
-- 272 successful snapshots (57 failed or skipped)
+- Observer scans: 329
+- Successful snapshots: 272
 - Uses `jack_get_ports()` and `jack_port_get_all_connections()`
 
 **What is unknown:**
 - False-negative rate for transient routing changes
 - Minimum connection duration detectable
-- Whether 57 missed snapshots indicate observer lag or no change
-
-**Source:** `jack_observer.py` lines 204-221 — snapshot checks port existence, type, direction, connections.
+- Whether 57 missed scans indicate observer lag or no change
 
 **Calibration requirement:** Document observer limitations explicitly; do not claim "no routing changes" without quantifying detection limits.
 
@@ -406,13 +372,12 @@ Projected 10-minute drift: 370 ms (6.2 s at 60 BPM)
 ### 3.1 200-Cycle Test Design
 
 **Proposed configuration:**
-- Mode: `cycle` (LFPulse replaced with single touch per cycle)
+- Mode: `cycle` (single touch per cycle)
 - Cycles: 200
-- Expected duration: ~200 × (touch + gap) seconds
 - Marker: One impulse per cycle for alignment verification
 
 **Calibration checks:**
-1. Count markers in channel 4; expect 200 ± tolerance
+1. Count markers in channel 4; expect 200 ± tolerance (TBD)
 2. Measure inter-onset intervals; expect consistent spacing
 3. Verify coupling rule for all touch events
 4. Track RSS growth over test duration
@@ -420,23 +385,23 @@ Projected 10-minute drift: 370 ms (6.2 s at 60 BPM)
 **Red flags:**
 - Marker count ≠ 200
 - Coupling violation (touch without proximity)
-- RSS growth > threshold
+- RSS growth > threshold (TBD)
 - Non-finite samples
 
 ### 3.2 Ten-Minute Continuous Test Design
 
 **Proposed configuration:**
-- Mode: `continuous` (LFPulse at 0.05 Hz)
+- Mode: `continuous` (LFPulse.kr(0.05, 0.5, 0.5))
 - Duration: 600 s
 - Expected frames: 600 × 48000 = 28,800,000
 
 **Calibration checks:**
-1. Frame count matches expected (± drift tolerance)
+1. Frame count matches expected (± tolerance TBD)
 2. All samples finite
-3. Peak amplitude within expected range
-4. RSS growth rate < threshold
+3. Peak amplitude within expected range (TBD)
+4. RSS growth rate < threshold (TBD)
 5. No ERROR/WARNING in sclang log
-6. Marker rate matches 1/60 Hz (± drift)
+6. Marker rate matches configuration (± tolerance TBD)
 
 **Red flags:**
 - Frame count mismatch > tolerance
@@ -449,8 +414,8 @@ Projected 10-minute drift: 370 ms (6.2 s at 60 BPM)
 
 **Synthetic (fixture-generated):**
 - Controls from `Line.kr`, `LFPulse.kr`, `Impulse.kr`
-- Perfect coupling (by construction)
-- Known timing (SC control rate)
+- Perfect coupling (by construction in fixture)
+- Timing from SuperCollider control rate
 - Use: harness self-test, regression detection
 
 **Physical (real controller):**
@@ -477,40 +442,28 @@ duration_s = frames / sample_rate  # 18.021333...
 
 ```python
 import numpy as np
-# Load channels 1 (proximity) and 2 (touch_gate)
-proximity = capture[:, 1]
-touch_gate = capture[:, 2]
-max_violation = np.max(touch_gate - proximity)  # Expected: 0.0
-assert max_violation < 1e-6, "Coupling rule violated"
+# Load channels 2 (proximity) and 3 (touch_gate) per §1.5
+proximity = capture[:, 2]
+touch_gate = capture[:, 3]
+max_violation = np.max(touch_gate - proximity)  # Observed: 0.0 in listening run
+# Note: max_violation = 0 alone does not prove non-vacuous test
 ```
 
 ### 4.3 Marker Detection
 
 ```python
-# Channel 4 contains K2A(Impulse.kr(1/60))
+# Channel 4 contains K2A(Impulse.kr(markerRate)) per §1.5
 markers = capture[:, 4]
-# Impulse.kr produces 1.0 at onset, 0.0 otherwise
-marker_frames = np.where(markers > 0.5)[0]
-# Expected: ~18 s × (1/60) Hz ≈ 0.3 markers (i.e., 0 or 1 in 18 s)
+# Detection threshold and timing characteristics are UNCALIBRATED
+# Expected count depends on mode and duration (verify source)
 ```
 
 ### 4.4 RSS Growth Rate
 
 ```python
-# From report.json monitoring.scsynth_rss_kib_max and duration
-peak_rss_kib = 296772
-duration_s = 18.021333
-# If linear from 0 (unlikely), growth = peak / duration
-# More realistic: measure delta from t=0 to t=end
-```
-
-### 4.5 Clock Drift
-
-```python
-wall_clock_s = 18.032519406  # From progress.txt
-frame_duration_s = 865024 / 48000  # 18.021333...
-drift_ms = (wall_clock_s - frame_duration_s) * 1000  # 11.186 ms
-drift_rate_ms_per_min = drift_ms / (frame_duration_s / 60)  # 37.2 ms/min
+# From report.json: scsynth_rss_kib_max, scsynth_rss_samples
+# Baseline and threshold are TBD
+# Requires t=0 and t=end measurements for slope calculation
 ```
 
 ---
@@ -519,13 +472,13 @@ drift_rate_ms_per_min = drift_ms / (frame_duration_s / 60)  # 37.2 ms/min
 
 | Symptom | Interpretation | Source |
 |---------|---------------|--------|
-| `max_abs_sample > 1.0` | Expected (channel 0 is f0 in Hz, up to 220) | `report.json` |
+| `max_abs_sample > 1.0` | Expected (channel 1 is f0_Hz up to 220) | `report.json` |
 | `touch_gate > proximity + 1e-6` | Physically unrealistic; coupling rule violated | `FORESTPAD_CONTROL_SEMANTICS.md` |
-| Marker count ≠ expected | Clock drift or detection failure | §2.2 |
-| RSS growth > 1 MiB/min | Potential memory leak | §2.6 |
-| Drift > 10 ms/min | Clock synchronization issue | §2.7 |
+| Marker count ≠ expected | Detection failure or configuration mismatch | §2.2 |
+| RSS growth > threshold (TBD) | Potential memory leak | §2.6 |
+| Clock drift > tolerance (TBD) | Clock synchronization issue | §2.7 |
 | `log_errors` non-empty | SuperCollider runtime error | `verify_wav.py` |
-| `log_keyword_warning` true | Unknown keyword argument (typo/mismatch) | `verify_wav.py` |
+| `log_keyword_warning` true | Unknown keyword argument | `verify_wav.py` |
 | Server exit code ≠ 0 | Crash or intentional shutdown | `report.json` |
 | Non-finite samples | NaN/Inf in audio (DSP bug) | `verify_wav.py` |
 | Channel count ≠ 5 | Wrong capture format | `verify_wav.py` |
@@ -553,7 +506,7 @@ return "INCONCLUSIVE", checks
 5. Validated signal thresholds (RMS, peak, coupling, dropout)
 6. Explicit user authorization
 
-**Note:** `report.json` field `checks.calibration_present_and_approved` checks metadata only; §1.3 of `report.json` notes "Approval metadata does not establish semantic validity by itself."
+**Note:** `report.json` field `checks.calibration_present_and_approved` checks metadata only; the report notes "Approval metadata does not establish semantic validity by itself."
 
 ---
 
@@ -562,9 +515,10 @@ return "INCONCLUSIVE", checks
 **DO NOT:**
 - Run live JACK/audio tests without separately reviewed plan
 - Merge or push without user proof gate
-- Play five-channel `capture.wav` directly (channel 0 is unscaled f0)
+- Play five-channel `capture.wav` directly (contains controls, not normalized audio)
 - Treat synthetic test results as physical controller validation
 - Assume `/tmp/opencode/` paths are durable (use `/home/marcello/Documents/polyddsp-runs/`)
+- Cite wall-clock vs frame duration difference as clock drift evidence
 
 **DO:**
 - Verify source hashes before copying
@@ -572,13 +526,14 @@ return "INCONCLUSIVE", checks
 - Distinguish observed facts from unknowns from tentative methods
 - Cite concrete source paths and values
 - Obtain high-level model review before live tests
+- Verify channel layout against source code (§1.5)
 
 ---
 
 ## 8. Document Provenance
 
 **Author:** SAIA Qwen3.5-397B-A17B (subagent)  
-**Date:** 14 December 2026  
+**Date:** 14 December 2026 (revised)  
 **Worktree:** `/tmp/opencode/forestpad-phase2-calibration`  
 **Branch:** `orch/forestpad-phase2-w/2-calibration`  
 
@@ -589,17 +544,17 @@ return "INCONCLUSIVE", checks
 - `/home/marcello/Documents/polyddsp-runs/forestpad-milestone-20261214/listening/manifest.json`
 - `/home/marcello/Documents/polyddsp-runs/forestpad-milestone-20261214/run/progress.txt`
 - `/home/marcello/Documents/polyddsp-runs/forestpad-milestone-20261214/run/meta.json`
-- `/tmp/opencode/forestpad-short-pilot-monitor/scripts/forestpad_stability/run_harness.py`
-- `/tmp/opencode/forestpad-short-pilot-monitor/scripts/forestpad_stability/verify_wav.py`
 - `/tmp/opencode/forestpad-short-pilot-monitor/scripts/forestpad_stability/stability_probe.scd`
+- `/tmp/opencode/forestpad-short-pilot-monitor/scripts/forestpad_stability/verify_wav.py`
 - `/tmp/opencode/forestpad-short-pilot-monitor/scripts/forestpad_stability/jack_observer.py`
 
 **Gaps identified:**
-- No `progress.txt` in milestone archive root (only in `run/`)
-- Writer worktree `/tmp/opencode/forestpad-preserve-writer` no longer exists (ephemeral)
 - Physical controller validation not yet performed
 - No established RSS baseline or leak threshold
 - No established clock drift tolerance
+- DiskOut boundary semantics unresolved
+- K2A timing characteristics uncalibrated
+- Marker detection algorithm not specified
 
 ---
 
@@ -627,7 +582,7 @@ return "INCONCLUSIVE", checks
 |------|------------|
 | **Coupling rule** | `proximity >= touch_gate - 1e-6`; active touch requires proximity = 1 |
 | **DiskOut** | SuperCollider UGen for writing audio to disk; circular buffer behavior |
-| **K2A** | Control-rate to audio-rate conversion (one block delay) |
+| **K2A** | Control-rate to audio-rate conversion (timing uncalibrated) |
 | **NN.ar** | `nn.ar` SuperCollider extension for running TorchScript models |
 | **Observer** | `JackObserver` class monitoring JACK graph without creating ports |
 | **RSS** | Resident Set Size (memory usage in KiB) |
