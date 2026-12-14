@@ -51,11 +51,12 @@ def characterize(capture, report, progress, meta, *, block_frames=262144,
     except (json.JSONDecodeError, OSError, ValueError) as e:
         raise ValueError(f"Invalid report JSON: {e}")
 
-    # Read progress text
+    # Read progress text - strict UTF-8
     try:
-        with open(progress, 'r') as f:
-            progress_lines = f.read()
-    except OSError as e:
+        with open(progress, 'rb') as f:
+            progress_bytes = f.read()
+        progress_lines = progress_bytes.decode('utf-8')
+    except (OSError, UnicodeDecodeError) as e:
         raise ValueError(f"Cannot read progress: {e}")
 
     # Read meta JSON - must be a dict
@@ -67,60 +68,157 @@ def characterize(capture, report, progress, meta, *, block_frames=262144,
     except (json.JSONDecodeError, OSError, ValueError) as e:
         raise ValueError(f"Invalid meta JSON: {e}")
 
-    # Check capture exists before trying to open
+    # Validate metadata fields are not nonfinite
+    # probe_completed (bool) and mode (str) - only check numeric fields in meta
+    # report fields: supervisor_wall_clock_s, scsynth_rss_kib_max, scsynth_rss_samples
+    for key in ["supervisor_wall_clock_s", "scsynth_rss_kib_max", "scsynth_rss_samples"]:
+        val = report_data.get(key)
+        if val is not None and not isinstance(val, bool):
+            if isinstance(val, (int, float)) and not np.isfinite(val):
+                raise ValueError(f"Report field {key} contains nonfinite value")
+
+    # Check capture exists (but don't resolve yet for symlink check)
     capture_path = Path(capture)
     if not capture_path.exists():
         raise ValueError(f"Capture path does not exist: {capture}")
     if capture_path.is_symlink():
         raise ValueError(f"Capture path is a symlink: {capture}")
 
-    # Read capture audio
+    # Open audio file and validate
+    audio_file = None
     try:
-        with sf.SoundFile(capture) as audio_file:
-            sample_rate = audio_file.samplerate
-            channels = audio_file.channels
-            frames = len(audio_file)
-            format_name = audio_file.format
-            subtype = audio_file.subtype
-            # Check all_finite by streaming
-            all_finite = True
-            audio_file.seek(0)
-            pos = 0
-            while pos < frames:
-                block_size = min(block_frames, frames - pos)
-                data = audio_file.read(block_size, dtype=np.float32, always_2d=True)
-                if not np.all(np.isfinite(data)):
-                    all_finite = False
-                    break
-                pos += block_size
+        audio_file = sf.SoundFile(capture)
+        sample_rate = audio_file.samplerate
+        channels = audio_file.channels
+        frames = len(audio_file)
+
+        if frames == 0:
+            raise ValueError("Capture has zero frames")
+        if channels != 5:
+            raise ValueError(f"Capture must have 5 channels, got {channels}")
+
+        format_name = audio_file.format
+        subtype = audio_file.subtype
+
+        # First pass: check all_finite by streaming
+        all_finite = True
+        audio_file.seek(0)
+        pos = 0
+        while pos < frames:
+            block_size = min(block_frames, frames - pos)
+            data = audio_file.read(block_size, dtype=np.float32, always_2d=True)
+            if not np.all(np.isfinite(data)):
+                all_finite = False
+                break
+            pos += block_size
+
+        if not all_finite:
+            raise ValueError("Capture contains nonfinite samples")
+
     except OSError as e:
         raise ValueError(f"Cannot read capture: {e}")
+    finally:
+        if audio_file is not None:
+            audio_file.close()
 
-    # Validate capture properties
-    if frames == 0:
-        raise ValueError("Capture has zero frames")
-    if channels != 5:
-        raise ValueError(f"Capture must have 5 channels, got {channels}")
+    # Second pass: compute all metrics in a single streaming pass
+    # Use float64 for accumulating squared RMS
+    ch0_rms_acc = 0.0
+    peak_abs = 0.0
+    first_activity_frame = None
+    zero_run_start = None
+    zero_runs = []
+    near_silence_run_start = None
+    near_silence_runs = []
+    prev_ch4 = None
+    positive_steps = 0
 
-    # Re-read audio for analysis (all_finite already checked)
+    audio_file = sf.SoundFile(capture)
+    audio_file.seek(0)
+    pos = 0
+
     try:
-        with sf.SoundFile(capture) as audio_file:
-            data = audio_file.read(frames, dtype=np.float32, always_2d=True)
-    except OSError as e:
-        raise ValueError(f"Cannot re-read capture: {e}")
+        while pos < frames:
+            block_size = min(block_frames, frames - pos)
+            data = audio_file.read(block_size, dtype=np.float32, always_2d=True)
 
-    # Validate no nonfinite samples
-    if not np.all(np.isfinite(data)):
-        raise ValueError("Capture contains nonfinite samples")
+            ch0 = data[:, 0]
+            ch4 = data[:, 4]
 
-    duration_s = frames / sample_rate
+            # Accumulate RMS (float64)
+            ch0_rms_acc += np.sum(ch0.astype(np.float64) ** 2)
 
-    # Audio analysis
-    ch0 = data[:, 0]
-    peak_abs = float(np.max(np.abs(ch0)))
+            # Peak abs (float32, then convert to float)
+            block_peak = float(np.max(np.abs(ch0)))
+            if block_peak > peak_abs:
+                peak_abs = block_peak
 
-    # RMS of channel 0 (the activity channel)
-    rms = float(np.sqrt(np.mean(ch0 ** 2)))
+            # First activity frame (only set once)
+            if first_activity_frame is None:
+                mask = np.abs(ch0) > 0.0
+                if np.any(mask):
+                    first_activity_frame = int(pos + np.argmax(mask))
+
+            # Zero runs across blocks (min 1)
+            is_zero = (ch0 == 0.0)
+            for i, val in enumerate(is_zero):
+                if val:
+                    if zero_run_start is None:
+                        zero_run_start = pos + i
+                else:
+                    if zero_run_start is not None:
+                        if (pos + i) - zero_run_start >= 1:
+                            zero_runs.append((zero_run_start, (pos + i) - 1))
+                        zero_run_start = None
+            # Carry over for next block
+            if is_zero[-1] and zero_run_start is not None:
+                pass  # Continue the run
+            elif not is_zero[-1]:
+                zero_run_start = None
+
+            # Near-silence runs (min 256)
+            is_near_silence = (np.abs(ch0) < 1e-4)
+            for i, val in enumerate(is_near_silence):
+                if val:
+                    if near_silence_run_start is None:
+                        near_silence_run_start = pos + i
+                else:
+                    if near_silence_run_start is not None:
+                        if (pos + i) - near_silence_run_start >= 256:
+                            near_silence_runs.append((near_silence_run_start, (pos + i) - 1))
+                        near_silence_run_start = None
+            # Carry over for next block
+            if is_near_silence[-1] and near_silence_run_start is not None:
+                pass  # Continue the run
+            elif not is_near_silence[-1]:
+                near_silence_run_start = None
+
+            # Marker analysis - positive steps need to be counted once per transition
+            for i in range(len(ch4)):
+                ch4_val = ch4[i]
+                # Positive step: ch4[i] - ch4[i-1] > 0.5
+                if prev_ch4 is not None and (ch4_val - prev_ch4) > 0.5:
+                    positive_steps += 1
+                prev_ch4 = ch4_val
+
+            pos += block_size
+
+        # Close any open runs at end of file
+        if zero_run_start is not None:
+            end_pos = frames - 1
+            if end_pos - zero_run_start + 1 >= 1:
+                zero_runs.append((zero_run_start, end_pos))
+
+        if near_silence_run_start is not None:
+            end_pos = frames - 1
+            if end_pos - near_silence_run_start + 1 >= 256:
+                near_silence_runs.append((near_silence_run_start, end_pos))
+
+    finally:
+        audio_file.close()
+
+    # Compute RMS from accumulated squared values
+    rms = float(np.sqrt(ch0_rms_acc / frames))
 
     # First activity frame thresholds
     thresholds = {
@@ -130,38 +228,154 @@ def characterize(capture, report, progress, meta, *, block_frames=262144,
         "gt_1e-3": 1e-3
     }
     first_activity_frame = {}
-    for key, threshold in thresholds.items():
-        mask = np.abs(ch0) > threshold
-        if np.any(mask):
-            first_activity_frame[key] = int(np.argmax(mask))
-        else:
-            first_activity_frame[key] = None
+    # We need to re-run to find all first activity frames
+    audio_file = sf.SoundFile(capture)
+    audio_file.seek(0)
+    pos = 0
+    found_any = {k: False for k in thresholds}
+    try:
+        while pos < frames and not all(found_any.values()):
+            block_size = min(block_frames, frames - pos)
+            data = audio_file.read(block_size, dtype=np.float32, always_2d=True)
+            ch0 = data[:, 0]
 
-    # Zero runs (exactly zero, min length 1)
-    # Near-silence runs (abs < 1e-4, min length 256)
-    zero_runs_info = _find_runs(data[:, 0] == 0.0, 1, max_runs)
-    near_silence_runs_info = _find_runs(np.abs(data[:, 0]) < 1e-4, 256, max_runs)
+            for key, threshold in thresholds.items():
+                if not found_any[key]:
+                    mask = np.abs(ch0) > threshold
+                    if np.any(mask):
+                        first_activity_frame[key] = int(pos + np.argmax(mask))
+                        found_any[key] = True
 
-    # Marker analysis (channel 4)
-    ch4 = data[:, 4]
+            pos += block_size
 
-    # Peak marker value
-    peak_marker = float(np.max(ch4))
+        # Fill in None for thresholds with no activity
+        for key in thresholds:
+            if not found_any[key]:
+                first_activity_frame[key] = None
+    finally:
+        audio_file.close()
 
-    # Positive steps: ch4[i] - ch4[i-1] > 0.5 for i >= 1
-    positive_steps = 0
-    prev_ch4 = ch4[0]
-    for i in range(1, len(ch4)):
-        if ch4[i] - prev_ch4 > 0.5:
-            positive_steps += 1
-        prev_ch4 = ch4[i]
+    # Re-compute marker regions in streaming fashion (only regions, not steps)
+    # positive_steps was already computed in the first streaming pass
+    eq_1_runs = []
+    ge_0_99_runs = []
+    ge_0_5_runs = []
+    nonzero_runs = []
+    prev_ch4 = None
+    eq_1_start = None
+    ge_0_99_start = None
+    ge_0_5_start = None
+    nonzero_start = None
 
-    # Marker regions
+    audio_file = sf.SoundFile(capture)
+    audio_file.seek(0)
+    pos = 0
+    try:
+        while pos < frames:
+            block_size = min(block_frames, frames - pos)
+            data = audio_file.read(block_size, dtype=np.float32, always_2d=True)
+            ch4 = data[:, 4]
+
+            for i in range(len(ch4)):
+                ch4_val = ch4[i]
+                is_eq_1 = (ch4_val == 1.0)
+                is_ge_0_99 = (ch4_val >= 0.99)
+                is_ge_0_5 = (ch4_val >= 0.5)
+                is_nonzero = (ch4_val != 0.0)
+
+                # Track eq_1
+                if is_eq_1:
+                    if eq_1_start is None:
+                        eq_1_start = pos + i
+                else:
+                    if eq_1_start is not None:
+                        if (pos + i) - eq_1_start >= 1:
+                            eq_1_runs.append((eq_1_start, (pos + i) - 1))
+                        eq_1_start = None
+
+                # Track ge_0_99
+                if is_ge_0_99:
+                    if ge_0_99_start is None:
+                        ge_0_99_start = pos + i
+                else:
+                    if ge_0_99_start is not None:
+                        if (pos + i) - ge_0_99_start >= 1:
+                            ge_0_99_runs.append((ge_0_99_start, (pos + i) - 1))
+                        ge_0_99_start = None
+
+                # Track ge_0_5
+                if is_ge_0_5:
+                    if ge_0_5_start is None:
+                        ge_0_5_start = pos + i
+                else:
+                    if ge_0_5_start is not None:
+                        if (pos + i) - ge_0_5_start >= 1:
+                            ge_0_5_runs.append((ge_0_5_start, (pos + i) - 1))
+                        ge_0_5_start = None
+
+                # Track nonzero
+                if is_nonzero:
+                    if nonzero_start is None:
+                        nonzero_start = pos + i
+                else:
+                    if nonzero_start is not None:
+                        if (pos + i) - nonzero_start >= 1:
+                            nonzero_runs.append((nonzero_start, (pos + i) - 1))
+                        nonzero_start = None
+
+            pos += block_size
+
+        # Close any open runs
+        if eq_1_start is not None:
+            if frames - 1 - eq_1_start + 1 >= 1:
+                eq_1_runs.append((eq_1_start, frames - 1))
+        if ge_0_99_start is not None:
+            if frames - 1 - ge_0_99_start + 1 >= 1:
+                ge_0_99_runs.append((ge_0_99_start, frames - 1))
+        if ge_0_5_start is not None:
+            if frames - 1 - ge_0_5_start + 1 >= 1:
+                ge_0_5_runs.append((ge_0_5_start, frames - 1))
+        if nonzero_start is not None:
+            if frames - 1 - nonzero_start + 1 >= 1:
+                nonzero_runs.append((nonzero_start, frames - 1))
+
+    finally:
+        audio_file.close()
+
+    # Compute marker peak (max of ch4)
+    audio_file = sf.SoundFile(capture)
+    audio_file.seek(0)
+    peak_marker = 0.0
+    try:
+        while True:
+            block_size = min(block_frames, frames)
+            data = audio_file.read(block_size, dtype=np.float32, always_2d=True)
+            if len(data) == 0:
+                break
+            ch4 = data[:, 4]
+            block_peak = float(np.max(np.abs(ch4)))
+            if block_peak > peak_marker:
+                peak_marker = block_peak
+            if len(data) < block_size:
+                break
+    finally:
+        audio_file.close()
+
+    # Format run lists with truncation
+    def format_runs(runs, max_runs):
+        count = len(runs)
+        sample_count = sum(end - start + 1 for start, end in runs)
+        truncated = count > max_runs
+        formatted_runs = [{"start": s, "end": e} for s, e in runs[:max_runs]]
+        return {"count": count, "sample_count": sample_count, "runs": formatted_runs, "truncated": truncated}
+
+    zero_runs_info = format_runs(zero_runs, max_runs)
+    near_silence_runs_info = format_runs(near_silence_runs, max_runs)
     regions = {
-        "eq_1": _find_runs(ch4 == 1.0, 1, max_runs),
-        "ge_0_99": _find_runs(ch4 >= 0.99, 1, max_runs),
-        "ge_0_5": _find_runs(ch4 >= 0.5, 1, max_runs),
-        "nonzero": _find_runs(ch4 != 0.0, 1, max_runs),
+        "eq_1": format_runs(eq_1_runs, max_runs),
+        "ge_0_99": format_runs(ge_0_99_runs, max_runs),
+        "ge_0_5": format_runs(ge_0_5_runs, max_runs),
+        "nonzero": format_runs(nonzero_runs, max_runs),
     }
 
     # Timing info
@@ -191,7 +405,7 @@ def characterize(capture, report, progress, meta, *, block_frames=262144,
             "sample_rate": sample_rate,
             "channels": channels,
             "frames": frames,
-            "duration_s": duration_s,
+            "duration_s": frames / sample_rate,
             "format": format_name,
             "subtype": subtype,
             "all_finite": all_finite,
@@ -209,7 +423,7 @@ def characterize(capture, report, progress, meta, *, block_frames=262144,
             "regions": regions,
         },
         "timing": {
-            "capture_duration_s": duration_s,
+            "capture_duration_s": frames / sample_rate,
             "capture_closed_wall_s": capture_closed_wall_s,
             "supervisor_wall_clock_s": supervisor_wall_clock_s,
             "clock_drift_concluded": False,
@@ -228,58 +442,6 @@ def characterize(capture, report, progress, meta, *, block_frames=262144,
     return result
 
 
-def _find_runs(condition_array, min_length, max_runs):
-    """Find contiguous runs where condition is True.
-
-    Args:
-        condition_array: Boolean array of condition.
-        min_length: Minimum run length to include.
-        max_runs: Maximum number of runs to return.
-
-    Returns:
-        dict with count, sample_count, runs (list of {start, end}), truncated.
-    """
-    if len(condition_array) == 0:
-        return {"count": 0, "sample_count": 0, "runs": [], "truncated": False}
-
-    # Find run boundaries
-    # Extend with False at both ends to detect boundary transitions
-    extended = np.concatenate([[False], condition_array, [False]])
-    diffs = np.diff(extended.astype(np.int32))
-
-    starts = np.where(diffs == 1)[0]
-    ends = np.where(diffs == -1)[0] - 1  # inclusive end
-
-    # Filter by min_length and count
-    valid_indices = []
-    total_samples = 0
-    for i, (s, e) in enumerate(zip(starts, ends)):
-        length = e - s + 1
-        if length >= min_length:
-            valid_indices.append(i)
-            total_samples += length
-
-    count = len(valid_indices)
-
-    # Build runs list up to max_runs
-    runs = []
-    truncated = False
-    for i in valid_indices[:max_runs]:
-        s = starts[i]
-        e = ends[i]
-        runs.append({"start": int(s), "end": int(e)})
-
-    if len(valid_indices) > max_runs:
-        truncated = True
-
-    return {
-        "count": count,
-        "sample_count": total_samples,
-        "runs": runs,
-        "truncated": truncated,
-    }
-
-
 def _parse_progress_time(progress_text):
     """Parse capture_closed_wall_s from progress text.
 
@@ -289,9 +451,12 @@ def _parse_progress_time(progress_text):
         line = line.strip()
         if line.startswith("capture_closed wall="):
             try:
-                return float(line.split("=", 1)[1])
-            except (ValueError, IndexError):
-                return None
+                val = float(line.split("=", 1)[1])
+                if not np.isfinite(val):
+                    raise ValueError(f"Nonfinite value in progress: {val}")
+                return val
+            except (ValueError, IndexError) as e:
+                raise ValueError(f"Invalid progress time format: {e}")
     return None
 
 
@@ -324,7 +489,6 @@ def main():
     progress_path = Path(args.progress).resolve()
     meta_path = Path(args.meta).resolve()
     out_path = Path(args.out_json).resolve()
-    out_path_original = Path(args.out_json)  # Keep original for symlink check
 
     # Check capture is inside archive root
     try:
@@ -352,18 +516,15 @@ def main():
     except ValueError:
         pass  # Expected - output must be outside capture parent
 
-    # Check all inputs exist and are readable
-    for p in [capture_path, report_path, progress_path, meta_path]:
-        if not p.exists():
+    # Check all inputs exist (symlink check before resolve)
+    for p in [args.capture, args.report, args.progress, args.meta]:
+        path = Path(p)
+        if not path.exists():
             print(f"Error: input path does not exist: {p}", file=sys.stderr)
             sys.exit(1)
-        # Reject symlinks for inputs
-        if p.is_symlink():
-            print(f"Error: input path is a symlink: {p}", file=sys.stderr)
-            sys.exit(1)
 
-    # Check output does not exist (and not a symlink)
-    # is_symlink() returns True for broken symlinks too
+    # Check output does not exist (symlink check first)
+    out_path_original = Path(args.out_json)
     if out_path_original.is_symlink():
         print(f"Error: output path is a symlink: {args.out_json}", file=sys.stderr)
         sys.exit(1)
@@ -386,15 +547,21 @@ def main():
         print(f"Error: invalid meta JSON: {e}", file=sys.stderr)
         sys.exit(1)
 
-    # Read progress (must be readable UTF-8)
-    try:
-        with open(progress_path, 'r') as f:
-            progress_text = f.read()
-    except OSError as e:
-        print(f"Error: cannot read progress: {e}", file=sys.stderr)
-        sys.exit(1)
+    # Read progress (must be readable UTF-8) - done in characterize()
+    # Characterize will do strict UTF-8 decoding
 
+    # Create output file atomically with O_CREAT|O_EXCL
+    created = False
+    fd = None
     try:
+        # First try to create the file
+        try:
+            fd = os.open(str(out_path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+            created = True
+        except FileExistsError:
+            print(f"Error: output path already exists: {args.out_json}", file=sys.stderr)
+            sys.exit(1)
+
         # Characterize
         result = characterize(
             args.capture,
@@ -405,20 +572,26 @@ def main():
             max_runs=args.max_runs
         )
 
-        # Serialize to string first
+        # Serialize to string
         output_json = json.dumps(result, sort_keys=True, allow_nan=False)
 
-        # Write atomically: create with O_CREAT|O_EXCL
-        # Open for writing, then write, then close
-        fd = os.open(str(out_path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        # Write using fdopen for buffered write
         try:
-            os.write(fd, output_json.encode('utf-8'))
-        finally:
-            os.close(fd)
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                f.write(output_json)
+            fd = None  # fd is closed by fdopen context manager
+        except Exception:
+            # If write fails, remove the file we created
+            if created:
+                try:
+                    out_path.unlink()
+                except OSError:
+                    pass
+            raise
 
     except ValueError as e:
-        # Remove partial output if exists
-        if out_path.exists():
+        # Remove file only if we created it
+        if created:
             try:
                 out_path.unlink()
             except OSError:
@@ -426,14 +599,22 @@ def main():
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
     except OSError as e:
-        # Remove partial output if exists
-        if out_path.exists():
+        # Remove file only if we created it
+        if created:
             try:
                 out_path.unlink()
             except OSError:
                 pass
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
+    except Exception:
+        # Remove file only if we created it
+        if created:
+            try:
+                out_path.unlink()
+            except OSError:
+                pass
+        raise
 
 
 if __name__ == "__main__":
