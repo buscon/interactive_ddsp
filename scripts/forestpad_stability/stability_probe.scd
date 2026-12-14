@@ -85,10 +85,21 @@ server = Server(\fp_stab, NetAddr("127.0.0.1", port));
 server.options.sampleRate = sr;
 server.options.blockSize = blockSize;
 server.options.device = jackServer ++ ":" ++ jackName;
-server.options.numOutputBusChannels = 0;
-server.options.numInputBusChannels = 0;
+server.options.numOutputBusChannels = 2;
+server.options.numInputBusChannels = 2;
 server.options.memSize = 65536;
 
+"JACK_START_SERVER".unsetenv;
+if (jackName.isEmpty or: { jackServer.isEmpty } or:
+    { "JACK_DEFAULT_SERVER".getenv != jackServer } or:
+    { "JACK_NO_START_SERVER".getenv != "1" } or:
+    { "JACK_START_SERVER".getenv.notNil } or:
+    { "SC_JACK_DEFAULT_INPUTS".getenv != "" } or:
+    { "SC_JACK_DEFAULT_OUTPUTS".getenv != "" }) {
+    fail.value("unsafe JACK environment before boot");
+    progressFile.close;
+    1.exit;
+} {
 server.waitForBoot({
     var loadDeadline;
     fork {
@@ -156,6 +167,13 @@ server.waitForBoot({
         progressFile.write("model_loaded\n");
         progressFile.flush;
         bus = Bus.audio(server, 5);
+        if (bus.isNil or: { bus.server != server } or: { bus.numChannels != 5 } or:
+            { bus.index < server.options.firstPrivateBus } or:
+            { bus.index + bus.numChannels > server.options.numAudioBusChannels }) {
+            fail.value("invalid private capture bus");
+        };
+    };
+    if (probeFailed.not) {
         diskBuf = Buffer.alloc(server, 65536, 5);
         if (syncLive.value.not) { fail.value("scsynth exited during buffer allocation"); };
         if (probeFailed.not) { diskBuf.write(probePath, "wav", "float", 0, 0, true); };
@@ -266,4 +284,5 @@ server.waitForBoot({
     progressFile.close;
     1.exit;
 });
+};
 )

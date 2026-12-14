@@ -48,9 +48,12 @@ def build_env(jack_name: str | None = None) -> dict[str, str]:
                QT_QPA_PLATFORM="offscreen", CUDA_VISIBLE_DEVICES="")
     env.pop("DISPLAY", None)
     env.pop("WAYLAND_DISPLAY", None)
-    # Do not let scsynth auto-connect or target session/default JACK.
-    env.pop("SC_JACK_DEFAULT_INPUTS", None)
-    env.pop("SC_JACK_DEFAULT_OUTPUTS", None)
+    # Missing variables are reset to "system" by SC's LinuxPlatform startup.
+    # Empty values suppress scsynth's connection requests, not external managers.
+    env["SC_JACK_DEFAULT_INPUTS"] = ""
+    env["SC_JACK_DEFAULT_OUTPUTS"] = ""
+    env.pop("JACK_START_SERVER", None)
+    env.pop("SC_JACK_CLIENT_NAME", None)
     env["JACK_NO_START_SERVER"] = "1"
     if jack_name:
         env["JACK_DEFAULT_SERVER"] = jack_name
@@ -384,8 +387,12 @@ def verify_sc_client_name(log_path: Path, expected_name: str) -> None:
         log = log_path.read_text(errors="replace")
     except OSError as exc:
         raise RuntimeError(f"cannot verify SuperCollider JACK client name: {exc}") from exc
-    names = re.findall(r"JackDriver: client name is '([^']+)'", log)
-    if expected_name not in names:
+    records = [line for line in log.splitlines() if "JackDriver: client name is" in line]
+    matches = [re.search(r"JackDriver: client name is '([^']+)'\s*$", line)
+               if line.count("JackDriver: client name is") == 1 else None
+               for line in records]
+    names = [match.group(1) if match else None for match in matches]
+    if not names or any(name != expected_name for name in names):
         raise RuntimeError(
             f"SuperCollider JACK client name was not verified as {expected_name!r}; "
             f"driver reported {names!r}"
@@ -400,8 +407,8 @@ def execute(args: argparse.Namespace, out_dir: Path) -> tuple[int, dict]:
     if (args.sr, args.period, args.bufsize, args.warmup) != (48000, 256, 1024, 4):
         return 1, {"error": "experimental runtime requires 48000 Hz, 256-frame period, "
                             "NN buffer 1024, warmup 4"}
-    if ":" in jack_name:
-        return 1, {"error": "JACK server name must not contain ':'"}
+    if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,62}", jack_name):
+        return 1, {"error": "JACK server name has invalid characters or length"}
     client_name = f"forestpad_{uuid.uuid4().hex[:10]}"
     env = build_env(jack_name)
     sc_proc = None
@@ -410,6 +417,7 @@ def execute(args: argparse.Namespace, out_dir: Path) -> tuple[int, dict]:
     status = 2
     details: dict = {}
     try:
+        os.environ.pop("JACK_START_SERVER", None)
         jack_configuration = measure_jack_configuration(args.sr, args.period)
 
         child_env = dict(env, FP_STAB_MODE=args.mode, FP_STAB_MODEL=str(args.model),
@@ -436,12 +444,12 @@ def execute(args: argparse.Namespace, out_dir: Path) -> tuple[int, dict]:
             )
             scsynth_identity = details.get("scsynth_identity")
             details["supervisor_wall_clock_s"] = round(time.monotonic() - process_started, 3)
-        if status == 0:
-            verify_sc_client_name(out_dir / "sclang.log", client_name)
         details.update(jack_configuration=jack_configuration, mode=args.mode, port=port,
                        jack_server=jack_name, jack_client_name=client_name,
                        nn_buffer=args.bufsize, nn_warmup=args.warmup,
                        model_sha256=sha256_file(args.model), output=str(out_dir))
+        if status == 0:
+            verify_sc_client_name(out_dir / "sclang.log", client_name)
         minimum_runtime = args.duration if args.mode == "continuous" else args.cycles * 0.9
         if status == 0 and details["supervisor_wall_clock_s"] < minimum_runtime:
             status = 1
@@ -574,6 +582,14 @@ def execute(args: argparse.Namespace, out_dir: Path) -> tuple[int, dict]:
         final_failures.extend(log_diagnostics.get("log_crash_lines", []))
         if any(code != 0 for code in log_diagnostics.get("log_server_exit_codes", [])):
             final_failures.append("SuperCollider server exited nonzero")
+        if sc_proc is not None:
+            try:
+                verify_sc_client_name(out_dir / "sclang.log", client_name)
+            except Exception as exc:
+                failure = f"final JACK client identity: {type(exc).__name__}: {exc}"
+                final_failures.append(failure)
+                details["error"] = "; ".join(filter(None, [details.get("error"), failure]))
+                status = 1
         details["final_failures"] = final_failures
         if status in (1, 3):
             details["verdict"] = "FAIL"
@@ -599,7 +615,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--jack-server", help="explicit JACK server name (existing server only)")
     parser.add_argument("--compile-only", action="store_true")
     args = parser.parse_args(argv)
-    if args.jack_server:
+    if args.jack_server is not None:
         os.environ["JACK_DEFAULT_SERVER"] = args.jack_server
     os.environ["JACK_NO_START_SERVER"] = "1"
     out_dir = args.out or RUN_ROOT / f"forestpad-stab-{args.mode}-{uuid.uuid4().hex[:12]}"
