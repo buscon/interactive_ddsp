@@ -23,6 +23,9 @@ import validate_v7_dataset as v7  # noqa: E402
 
 SR = 48_000
 N_CH = 13
+TRAIN_IDS = sorted(v7.EXPECTED_TRAIN_IDS)
+VAL_IDS = sorted(v7.EXPECTED_VAL_IDS)
+TEST_IDS = sorted(v7.FORBIDDEN_TEST_IDS)
 
 
 def _make_13ch_signal(
@@ -40,7 +43,6 @@ def _make_13ch_signal(
     touch = rng.normal(0.0, 0.1, size=(n_frames, 2)).astype(np.float32)
     pre = (cont + touch).astype(np.float32)
 
-    # Add controlled residual to ch2/3 so (pre - cont - touch) has target dB
     noise = rng.normal(0.0, 1.0, size=(n_frames, 2)).astype(np.float64)
     pre_rms = np.sqrt(np.mean(pre.astype(np.float64) ** 2))
 
@@ -106,6 +108,44 @@ def _write_splits(root: Path, splits: dict) -> Path:
     return p
 
 
+def _populate_full_dataset(
+    ds: Path,
+    *,
+    overrides: dict[str, tuple[np.ndarray, dict]] | None = None,
+    include_test: bool = False,
+) -> list[tuple[Path, Path]]:
+    """Populate all 14 train + 3 val takes (and optional chmod-000 test takes)."""
+    overrides = overrides or {}
+    default_clean = _make_13ch_signal(30_000, resid_db=-80.0, seed=99)
+    for cid in TRAIN_IDS:
+        if cid in overrides:
+            audio, kw = overrides[cid]
+            _write_take(ds, cid, "train", audio, **kw)
+        else:
+            _write_take(ds, cid, "train", default_clean)
+    for cid in VAL_IDS:
+        if cid in overrides:
+            audio, kw = overrides[cid]
+            _write_take(ds, cid, "val", audio, **kw)
+        else:
+            _write_take(ds, cid, "val", default_clean)
+
+    locked_test_files: list[tuple[Path, Path]] = []
+    splits_obj: dict[str, list[str]] = {"train": list(TRAIN_IDS), "val": list(VAL_IDS)}
+    if include_test:
+        for cid in TEST_IDS:
+            aiff_p, json_p = _write_take(
+                ds, cid, "test", _make_13ch_signal(30_000, resid_db=-10.0, seed=3)
+            )
+            os.chmod(aiff_p, 0o000)
+            os.chmod(json_p, 0o000)
+            locked_test_files.append((aiff_p, json_p))
+        splits_obj["test"] = list(TEST_IDS)
+
+    _write_splits(ds, splits_obj)
+    return locked_test_files
+
+
 @pytest.fixture()
 def tmp_opencode_dir():
     base = Path("/tmp/opencode")
@@ -119,39 +159,29 @@ def test_valid_dataset_passes_and_excludes_test_before_open(tmp_opencode_dir: Pa
     ds.mkdir()
     out_dir = tmp_opencode_dir / "out_session"
 
-    # Train: 0..0.5s noisy (-15 dB), 24000..end clean (-80 dB) -> train PASSES
     train_len = 24_000 + 1_920 + 240_000
     train_audio = _make_13ch_signal(
         train_len, resid_db=-80.0, bad_prefix_frames=24_000, bad_prefix_resid_db=-15.0, seed=1
     )
-    _write_take(ds, "001", "train", train_audio)
-
-    # Val: 0..end clean (-80 dB) -> val PASSES
-    val_audio = _make_13ch_signal(30_000, resid_db=-80.0, seed=2)
-    _write_take(ds, "004", "val", val_audio)
-
-    # Test take: unreadable (chmod 000) to prove validator never opens test sidecar or AIFF
-    test_audio = _make_13ch_signal(30_000, resid_db=-10.0, seed=3)
-    test_aiff, test_json = _write_take(ds, "007", "test", test_audio)
-    os.chmod(test_aiff, 0o000)
-    os.chmod(test_json, 0o000)
-
-    _write_splits(ds, {"train": ["001"], "val": ["004"], "test": ["007"]})
+    locked = _populate_full_dataset(
+        ds, overrides={"001": (train_audio, {})}, include_test=True
+    )
 
     try:
         report = v7.validate_dataset(
             ds, out_dir=out_dir, chunk_frames=4096, write_sha256sums=True
         )
     finally:
-        os.chmod(test_aiff, 0o644)
-        os.chmod(test_json, 0o644)
+        for aiff_p, json_p in locked:
+            os.chmod(aiff_p, 0o644)
+            os.chmod(json_p, 0o644)
 
     assert report["schema_version"] == v7.SCHEMA_VERSION
     assert report["aggregate_status"] == "PASS"
-    assert report["manifest"]["selected_train_ids"] == ["001"]
-    assert report["manifest"]["selected_val_ids"] == ["004"]
-    assert report["manifest"]["excluded_test_ids"] == ["007"]
-    assert report["manifest"]["excluded_test_count"] == 1
+    assert report["manifest"]["selected_train_ids"] == TRAIN_IDS
+    assert report["manifest"]["selected_val_ids"] == VAL_IDS
+    assert report["manifest"]["excluded_test_ids"] == TEST_IDS
+    assert report["manifest"]["excluded_test_count"] == 3
 
     takes = {t["id"]: t for t in report["takes"]}
     assert takes["001"]["status"] == "PASS"
@@ -161,8 +191,10 @@ def test_valid_dataset_passes_and_excludes_test_before_open(tmp_opencode_dir: Pa
     assert takes["004"]["status"] == "PASS"
     assert (out_dir / "report.json").is_file()
     sha_text = (out_dir / "SHA256SUMS").read_text()
-    assert "007" not in sha_text
-    assert "001" in sha_text
+    sha_files = [line.split("  ", 1)[1] for line in sha_text.splitlines()]
+    for tid in TEST_IDS:
+        assert all(f"curve_{tid}" not in fname for fname in sha_files)
+    assert "03_harmonicSwarm_curve_001.aiff" in sha_files
 
 
 def test_val_0_to_05s_noise_fails_authoritative_window(tmp_opencode_dir: Path):
@@ -170,13 +202,10 @@ def test_val_0_to_05s_noise_fails_authoritative_window(tmp_opencode_dir: Path):
     ds.mkdir()
     out_dir = tmp_opencode_dir / "out_val_fail"
 
-    _write_take(ds, "001", "train", _make_13ch_signal(40_000, resid_db=-80.0, seed=1))
-    # Val has clean [24000:] but noisy [0:24000] -> authoritative [0:] MUST FAIL
     val_audio = _make_13ch_signal(
         40_000, resid_db=-80.0, bad_prefix_frames=24_000, bad_prefix_resid_db=-15.0, seed=2
     )
-    _write_take(ds, "004", "val", val_audio)
-    _write_splits(ds, {"train": ["001"], "val": ["004"]})
+    _populate_full_dataset(ds, overrides={"004": (val_audio, {})})
 
     report = v7.validate_dataset(ds, out_dir=out_dir, chunk_frames=4096)
     takes = {t["id"]: t for t in report["takes"]}
@@ -193,9 +222,9 @@ def test_near_threshold_band_never_passes(tmp_opencode_dir: Path):
     ds.mkdir()
     out_dir = tmp_opencode_dir / "out_near"
 
-    _write_take(ds, "001", "train", _make_13ch_signal(30_000, resid_db=-60.0, seed=1))
-    _write_take(ds, "004", "val", _make_13ch_signal(30_000, resid_db=-80.0, seed=2))
-    _write_splits(ds, {"train": ["001"], "val": ["004"]})
+    _populate_full_dataset(
+        ds, overrides={"001": (_make_13ch_signal(30_000, resid_db=-60.0, seed=1), {})}
+    )
 
     report = v7.validate_dataset(ds, out_dir=out_dir)
     takes = {t["id"]: t for t in report["takes"]}
@@ -208,11 +237,8 @@ def test_streaming_matches_independent_float64_calculation(tmp_opencode_dir: Pat
     ds.mkdir()
     out_dir = tmp_opencode_dir / "out_exact"
 
-    # Non-multiple of chunk_frames (4096) to exercise tail chunking
     audio = _make_13ch_signal(31_337, resid_db=-68.5, seed=7)
-    _write_take(ds, "001", "train", audio)
-    _write_take(ds, "004", "val", _make_13ch_signal(10_000, resid_db=-75.0, seed=8))
-    _write_splits(ds, {"train": ["001"], "val": ["004"]})
+    _populate_full_dataset(ds, overrides={"001": (audio, {})})
 
     report = v7.validate_dataset(ds, out_dir=out_dir, chunk_frames=1024)
     takes = {t["id"]: t for t in report["takes"]}
@@ -228,15 +254,32 @@ def test_streaming_matches_independent_float64_calculation(tmp_opencode_dir: Pat
 @pytest.mark.parametrize(
     "bad_splits",
     [
-        {"train": ["001", "001"], "val": ["004"]},
-        {"train": ["001"], "val": ["001"]},
-        {"train": ["001"], "dev": ["004"]},
-        {"train": ["830737"], "val": ["004"]},
-        {"train": ["001"], "val": ["test_004"]},
-        {"train": [], "val": ["004"]},
+        # Duplicate within split
+        {"train": TRAIN_IDS + ["001"], "val": VAL_IDS},
+        # Duplicate across splits
+        {"train": TRAIN_IDS, "val": VAL_IDS + ["001"]},
+        # Unexpected split key
+        {"train": TRAIN_IDS, "val": VAL_IDS, "dev": ["999"]},
+        # Held-out 830737 or test substring
+        {"train": ["830737"] + TRAIN_IDS[1:], "val": VAL_IDS},
+        {"train": TRAIN_IDS, "val": ["test_004"] + VAL_IDS[1:]},
+        # Empty train
+        {"train": [], "val": VAL_IDS},
+        # Forbidden test IDs 007, 014, 020 injected into train or val
+        {"train": TRAIN_IDS + ["007"], "val": VAL_IDS},
+        {"train": ["014"] + TRAIN_IDS[1:], "val": VAL_IDS},
+        {"train": TRAIN_IDS, "val": VAL_IDS + ["020"]},
+        # Unknown ID outside allowlist
+        {"train": ["099"] + TRAIN_IDS[1:], "val": VAL_IDS},
+        {"train": TRAIN_IDS, "val": ["099"] + VAL_IDS[1:]},
+        # Missing required train or val ID
+        {"train": TRAIN_IDS[:-1], "val": VAL_IDS},
+        {"train": TRAIN_IDS, "val": VAL_IDS[:-1]},
+        # Swapped train and val IDs
+        {"train": ["004"] + TRAIN_IDS[1:], "val": ["001"] + VAL_IDS[1:]},
     ],
 )
-def test_manifest_validation_rejects_bad_splits_before_open(
+def test_manifest_validation_rejects_adversarial_splits_before_open(
     tmp_opencode_dir: Path, bad_splits: dict
 ):
     ds = tmp_opencode_dir / "dataset"
@@ -244,8 +287,11 @@ def test_manifest_validation_rejects_bad_splits_before_open(
     out_dir = tmp_opencode_dir / "out_bad_manifest"
     _write_splits(ds, bad_splits)
 
-    with pytest.raises(ValueError):
-        v7.validate_dataset(ds, out_dir=out_dir)
+    # Prove _validate_take (and therefore any sidecar/audio open) is NEVER called
+    with mock.patch("validate_v7_dataset._validate_take") as spy_take:
+        with pytest.raises(ValueError):
+            v7.validate_dataset(ds, out_dir=out_dir)
+        spy_take.assert_not_called()
 
 
 def test_symlinks_intermediate_and_root_escape_refused(tmp_opencode_dir: Path):
@@ -254,36 +300,22 @@ def test_symlinks_intermediate_and_root_escape_refused(tmp_opencode_dir: Path):
     outside = tmp_opencode_dir / "outside"
     outside.mkdir()
 
+    _populate_full_dataset(ds)
     real_aiff, _ = _write_take(outside, "001", "train", _make_13ch_signal(30_000, seed=1))
-    # Symlinked AIFF inside dataset
-    (ds / "03_harmonicSwarm_curve_001.aiff").symlink_to(real_aiff)
-    (ds / "03_harmonicSwarm_curve_001.json").write_text(
-        json.dumps(
-            {
-                "sound": "03_harmonicSwarm",
-                "curve": "curve_001",
-                "base": "03_harmonicSwarm_curve_001",
-                "split": "train",
-                "sampleRate_Hz": SR,
-                "n_channels": N_CH,
-            }
-        )
-    )
-    _write_take(ds, "004", "val", _make_13ch_signal(30_000, seed=2))
-    _write_splits(ds, {"train": ["001"], "val": ["004"]})
+    sym_aiff = ds / "03_harmonicSwarm_curve_001.aiff"
+    sym_aiff.unlink()
+    sym_aiff.symlink_to(real_aiff)
 
     report = v7.validate_dataset(ds, out_dir=tmp_opencode_dir / "out_sym")
     takes = {t["id"]: t for t in report["takes"]}
     assert takes["001"]["status"] == "FAIL"
     assert report["aggregate_status"] == "FAIL"
 
-    # Intermediate symlink component in dataset_root
     sym_root = tmp_opencode_dir / "sym_dataset"
     sym_root.symlink_to(ds)
     with pytest.raises(ValueError, match="symlink"):
         v7.validate_dataset(sym_root, out_dir=tmp_opencode_dir / "out_sym_root")
 
-    # Root escape via ../
     with pytest.raises(ValueError):
         v7.safe_open_relative(ds, "../outside/03_harmonicSwarm_curve_001.aiff")
 
@@ -291,9 +323,7 @@ def test_symlinks_intermediate_and_root_escape_refused(tmp_opencode_dir: Path):
 def test_source_mutation_during_read_fails_closed(tmp_opencode_dir: Path):
     ds = tmp_opencode_dir / "dataset"
     ds.mkdir()
-    _write_take(ds, "001", "train", _make_13ch_signal(30_000, seed=1))
-    _write_take(ds, "004", "val", _make_13ch_signal(30_000, seed=2))
-    _write_splits(ds, {"train": ["001"], "val": ["004"]})
+    _populate_full_dataset(ds)
 
     real_fstat = os.fstat
     calls = {"n": 0}
@@ -302,7 +332,6 @@ def test_source_mutation_during_read_fails_closed(tmp_opencode_dir: Path):
         st = real_fstat(fd)
         calls["n"] += 1
         if calls["n"] == 3:
-            # Simulate mtime/size mutation on post-read fstat check
             fake = list(st)
             fake[6] = st.st_size + 128
             return os.stat_result(fake)
@@ -317,36 +346,22 @@ def test_nonfinite_format_rate_channel_length_and_alignment_failures(tmp_opencod
     ds = tmp_opencode_dir / "dataset"
     ds.mkdir()
 
-    # 1. Non-finite NaN
     nan_audio = _make_13ch_signal(30_000, seed=1)
     nan_audio[25_000, 2] = np.nan
-    _write_take(ds, "001", "train", nan_audio)
 
-    # 2. Wrong subtype (PCM_16 instead of FLOAT)
-    _write_take(ds, "002", "train", _make_13ch_signal(30_000, seed=2), subtype="PCM_16")
-
-    # 3. Wrong sample rate (44100)
-    _write_take(ds, "003", "train", _make_13ch_signal(30_000, seed=3), sr=44_100)
-
-    # 4. Wrong channel count (12)
-    _write_take(ds, "005", "train", _make_13ch_signal(30_000, seed=4)[:, :12])
-
-    # 5. Empty authoritative window (<= 24000 frames for train) -> UNAVAILABLE
-    _write_take(ds, "006", "train", _make_13ch_signal(24_000, seed=5))
-
-    # 6. Mismatched sidecar metadata
-    _write_take(
+    _populate_full_dataset(
         ds,
-        "008",
-        "train",
-        _make_13ch_signal(30_000, seed=6),
-        sidecar_overrides={"sound": "02_forestPad"},
-    )
-
-    _write_take(ds, "004", "val", _make_13ch_signal(30_000, seed=7))
-    _write_splits(
-        ds,
-        {"train": ["001", "002", "003", "005", "006", "008"], "val": ["004"]},
+        overrides={
+            "001": (nan_audio, {}),
+            "002": (_make_13ch_signal(30_000, seed=2), {"subtype": "PCM_16"}),
+            "003": (_make_13ch_signal(30_000, seed=3), {"sr": 44_100}),
+            "005": (_make_13ch_signal(30_000, seed=4)[:, :12], {}),
+            "006": (_make_13ch_signal(24_000, seed=5), {}),
+            "008": (
+                _make_13ch_signal(30_000, seed=6),
+                {"sidecar_overrides": {"sound": "02_forestPad"}},
+            ),
+        },
     )
 
     report = v7.validate_dataset(ds, out_dir=tmp_opencode_dir / "out_bad_audio")
@@ -361,7 +376,6 @@ def test_nonfinite_format_rate_channel_length_and_alignment_failures(tmp_opencod
     assert takes["004"]["status"] == "PASS"
     assert report["aggregate_status"] == "FAIL"
 
-    # Alignment check: non-64-aligned skip/delay must fail closed
     with pytest.raises(ValueError, match="64"):
         v7.validate_dataset(
             ds,
@@ -373,9 +387,7 @@ def test_nonfinite_format_rate_channel_length_and_alignment_failures(tmp_opencod
 def test_no_clobber_and_partial_write_failure(tmp_opencode_dir: Path):
     ds = tmp_opencode_dir / "dataset"
     ds.mkdir()
-    _write_take(ds, "001", "train", _make_13ch_signal(30_000, seed=1))
-    _write_take(ds, "004", "val", _make_13ch_signal(30_000, seed=2))
-    _write_splits(ds, {"train": ["001"], "val": ["004"]})
+    _populate_full_dataset(ds)
 
     existing_out = tmp_opencode_dir / "existing_out"
     existing_out.mkdir()
@@ -386,7 +398,6 @@ def test_no_clobber_and_partial_write_failure(tmp_opencode_dir: Path):
         v7.validate_dataset(ds, out_dir=existing_out)
     assert sentinel.read_text() == "do not overwrite"
 
-    # Simulate partial write failure inside write_exclusive_text
     partial_out = tmp_opencode_dir / "partial_out"
     with mock.patch("validate_v7_dataset.os.write", side_effect=OSError("disk full")):
         with pytest.raises(OSError, match="disk full"):

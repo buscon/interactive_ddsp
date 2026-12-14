@@ -25,6 +25,12 @@ import soundfile as sf
 SCHEMA_VERSION = "harmonicswarm_v7_validation_1.0"
 HELDOUT_TEST_ID = "830737"
 EXPECTED_SOUND = "03_harmonicSwarm"
+EXPECTED_TRAIN_IDS = frozenset({
+    "001", "002", "003", "005", "006", "008", "009",
+    "010", "012", "013", "015", "016", "018", "019",
+})
+EXPECTED_VAL_IDS = frozenset({"004", "011", "017"})
+FORBIDDEN_TEST_IDS = frozenset({"007", "014", "020"})
 EXPECTED_SR = 48_000
 EXPECTED_CHANNELS = 13
 EXPECTED_FORMAT = "AIFF"
@@ -211,6 +217,31 @@ def parse_manifest(
 
     if not normalized["train"] or not normalized["val"]:
         raise ValueError("splits.json must contain non-empty 'train' and 'val' splits")
+
+    for split_name in ("train", "val"):
+        forbidden = sorted(set(normalized[split_name]) & FORBIDDEN_TEST_IDS)
+        if forbidden:
+            raise ValueError(
+                f"forbidden test id(s) {forbidden} in {split_name!r} split"
+            )
+
+    train_set = set(normalized["train"])
+    val_set = set(normalized["val"])
+    test_set = set(normalized["test"])
+
+    unknown_train = sorted(train_set - EXPECTED_TRAIN_IDS)
+    missing_train = sorted(EXPECTED_TRAIN_IDS - train_set)
+    unknown_val = sorted(val_set - EXPECTED_VAL_IDS)
+    missing_val = sorted(EXPECTED_VAL_IDS - val_set)
+    unknown_test = sorted(test_set - FORBIDDEN_TEST_IDS)
+
+    if unknown_train or missing_train or unknown_val or missing_val or unknown_test:
+        raise ValueError(
+            "splits.json membership mismatch: "
+            f"unknown_train={unknown_train}, missing_train={missing_train}, "
+            f"unknown_val={unknown_val}, missing_val={missing_val}, "
+            f"unknown_test={unknown_test}"
+        )
 
     return {
         "path": "splits.json",
