@@ -271,3 +271,54 @@ def test_cli_error_leaves_no_output(inputs, tmp_path):
     output = tmp_path / "output.json"
     assert cli(inputs, output).returncode != 0
     assert not output.exists()
+
+
+def test_single_audio_pass(inputs, monkeypatch):
+    original = sf.SoundFile.read
+    reads = []
+
+    def bounded(self, frames=-1, *args, **kwargs):
+        assert 0 < frames <= 128
+        reads.append(frames)
+        return original(self, frames, *args, **kwargs)
+
+    monkeypatch.setattr(sf.SoundFile, "read", bounded)
+    analyze(inputs, block_frames=128)
+    assert sum(reads) == 1024
+
+
+def test_cross_block_run_followed_by_run_same_block(inputs):
+    data = np.zeros((768, 5), dtype=np.float32)
+    data[:, 0] = 0.5
+    data[200:280, 4] = 1
+    data[300:310, 4] = 1
+    write_audio(inputs, data)
+    region = analyze(inputs, block_frames=256)["marker"]["regions"]["eq_1"]
+    assert region == summary(2, 90, [(200, 279), (300, 309)])
+
+
+def test_separate_near_silence_runs_across_blocks(inputs):
+    data = np.zeros((1200, 5), dtype=np.float32)
+    data[:, 0] = 0.5
+    data[0:300, 0] = 0
+    data[450:750, 0] = 0
+    write_audio(inputs, data)
+    runs = analyze(inputs, block_frames=256)["audio"]["near_silence_runs"]
+    assert runs == summary(2, 600, [(0, 299), (450, 749)])
+
+
+def test_partial_near_silence_at_eof(inputs):
+    data = np.zeros((700, 5), dtype=np.float32)
+    data[:, 0] = 0.5
+    data[400:, 0] = 0
+    write_audio(inputs, data)
+    runs = analyze(inputs, block_frames=256)["audio"]["near_silence_runs"]
+    assert runs == summary(1, 300, [(400, 699)])
+
+
+@pytest.mark.parametrize("key", ["supervisor_wall_clock_s", "scsynth_rss_kib_max",
+                                  "scsynth_rss_samples"])
+def test_bool_report_number_rejected(inputs, key):
+    inputs[1].write_text(json.dumps({key: True}))
+    with pytest.raises(ValueError):
+        analyze(inputs)
