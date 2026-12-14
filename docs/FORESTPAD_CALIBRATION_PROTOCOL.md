@@ -181,6 +181,8 @@ From `listening/manifest.json`:
 
 **Sentire clarification (direct user direction, under investigation):** For Sentire physical controller, touch EVENT originates at proximity > 0.98 threshold; proximity can remain on after triggered sound ends. Existing training signals are kept unchanged. This document does NOT equate model touch_gate to this threshold without evidence, does NOT prescribe max(proximity, gate) or proximity==1 for Sentire, and does NOT claim historical behavior is empirically verified. Previous proximity==1 interpretation is marked under review/superseded for this work. Discrepancy between synthetic fixture coupling and physical Sentire behavior does not necessarily invalidate actual controls.
 
+**Empirical findings (§1.11):** Dataset_v7 curve_001 independently verified: `touch_gate[n] == (proximity[n-64] > 0.98)` with zero mismatches across 3,168,000 samples; 256 frames had gate high with proximity < 0.98 (threshold boundary cases). Prior proximity==1 rule empirically contradicted for v7 injected controls.
+
 ### 1.8 Process Timeline (Observed)
 
 From `run/progress.txt`:
@@ -236,6 +238,42 @@ From `run/report.json`:
 **Observed peak:** 296,772 KiB ≈ 290 MiB. Sampled 272 times (timing unspecified in report).
 
 **Source:** `run_harness.py` line 44 notes "memory RSS is observed only; no leak threshold or synth-count baseline is implemented".
+
+---
+
+### 1.11 Empirically Reviewed Findings: Dataset_v7 (Independently Verified)
+
+**Dataset location:** `/home/marcello/sentire/Recordings/Dataset_v7_13ch_20261210`
+
+**Critical clarification:** This dataset is **scripted injected control through Sentire** — NOT physical controller capture. Config: `/home/marcello/Documents/polyddsp-fork-wt-M/configs/multivoice/forestPad.yaml`; loader `data_v7.py` copies channels 10, 8, 9.
+
+#### curve_001 Empirical Findings (Independently Reviewed)
+
+| Metric | Value |
+|--------|-------|
+| Total samples | 3,168,000 at 48 kHz (66 s) |
+| Gate high (touch) | 218,359 frames |
+| Gate high AND ch8 ≠ ~1 | 1,907 frames |
+| Gate high AND ch8 < 0.98 | 256 frames |
+
+**Source wiring (independently verified):** `touchDetectionSignal > 0.98` triggers finite `Env.perc(0.01, 3.5)`; proximity can remain on after triggered sound ends.
+
+**Independent verification (two reviewers):** Zero mismatches for `ch9[n] == (ch8[n-64] > 0.98)` with initial 64 zeros across entire 3,168,000-sample take. Formula: `touch_gate[n] = (proximity[n-64] > 0.98)` with 64-sample delay.
+
+**Scope limitation:** This verification is for **curve_001 only**; other curves not yet independently reviewed.
+
+**Channel distinctions (avoid conflation):**
+- **ch8**: Injected proximity (after scaling)
+- **ch9**: Injected touch gate (derived from ch8 with 64-sample delay)
+- **ch11**: Mapped proximity (distinct from ch8)
+- **Timing**: 64-sample delay between proximity threshold crossing and gate trigger
+- **Physical capture**: Distinct from injected control; not yet empirically reviewed
+
+**Export .ts model:** Timestamp/architecture consistent but **no manifest proving exact checkpoint lineage**.
+
+**Prior ==1 rule status:** **Empirically contradicted for recorded v7** — gate high with ch8 < 0.98 occurred (256 frames); gate high with ch8 ≠ ~1 occurred (1,907 frames). Marked superseded for current work. Actual former controls unchanged; no validators applied to historical data.
+
+**Source:** Independently reviewed data; leader confirmation.
 
 ---
 
@@ -310,15 +348,22 @@ warmup = ("FP_STAB_WARMUP".getenv ? "4").asInteger;
 
 ### 2.4 Control Coupling and Missing Touch
 
-**Current status:** VERIFIED for milestone listening run (Sweep.kr fixture with `.max(gatekr)`); preserved d115546 fixture does NOT enforce coupling; Sentire physical behavior under investigation
+**Current status:** VERIFIED for milestone listening run (Sweep.kr fixture with `.max(gatekr)`); preserved d115546 fixture does NOT enforce coupling; Sentire physical behavior under investigation; Dataset_v7 curve_001 empirically reviewed
 
 **Source:** `FORESTPAD_CONTROL_SEMANTICS.md` — "proximity >= touch_gate - 1e-6"
 **Source:** `listening/manifest.json` — `coupling_max_gate_minus_proximity: 0.0`
+**Source:** §1.11 — Dataset_v7 curve_001 empirical findings (independently verified)
 
 **What is known (milestone listening run):**
 - Sample-wise check: `max(touch_gate - proximity) = 0.0`
-- Handoff reports proximity = 1 during active touch (411,907 frames) — **marked under review/superseded per Sentire clarification**
+- Handoff reports proximity = 1 during active touch (411,907 frames) — **marked under review/superseded per Sentire clarification and empirical findings**
 - Milestone fixture enforces coupling via `senskr = (...).max(gatekr)`
+
+**What is known (Dataset_v7 curve_001, independently verified):**
+- `touch_gate[n] == (proximity[n-64] > 0.98)` with zero mismatches across 3,168,000 samples
+- Gate high: 218,359 frames; gate high with proximity < 0.98: 256 frames (threshold boundary)
+- **Prior proximity==1 rule empirically contradicted** for v7 injected controls
+- Source wiring: `touchDetectionSignal > 0.98` triggers `Env.perc(0.01, 3.5)`; proximity can remain on after sound ends
 
 **What requires validation:**
 - Physical TouchOSC/Sentire streams (not yet validated against rule)
@@ -328,7 +373,7 @@ warmup = ("FP_STAB_WARMUP".getenv ? "4").asInteger;
 
 **Source:** `FORESTPAD_HANDOFF_20261214.md` §3 — earlier scratch capture had "proximity zero during touch" (physically unrealistic, not generalized).
 
-**Calibration requirement:** Automated coupling check for all future captures; flag any `touch_gate > proximity + 1e-6`. Do not assume discrepancy necessarily invalidates actual controls.
+**Calibration requirement:** Automated coupling check for all future captures; flag any `touch_gate > proximity + 1e-6`. Do not assume discrepancy necessarily invalidates actual controls. Do not assume proximity==1 during active touch (empirically contradicted for v7).
 
 ---
 
@@ -415,19 +460,27 @@ warmup = ("FP_STAB_WARMUP".getenv ? "4").asInteger;
 
 ### 2.9 Physical Controller Validation
 
-**Current status:** NOT VALIDATED — investigation underway per direct user clarification
+**Current status:** NOT VALIDATED — investigation underway per direct user clarification; Dataset_v7 curve_001 empirically reviewed (injected controls, NOT physical)
 **Source:** `FORESTPAD_HANDOFF_20261214.md` §8 — "Separately validate real physical controller/TouchOSC/Sentire streams against touch-implies-proximity"
+**Source:** §1.11 — Dataset_v7 curve_001 empirical findings (independently verified injected controls)
 
 **Sentire clarification (direct user direction):** Touch EVENT originates at proximity > 0.98 threshold; proximity can remain on after triggered sound ends; existing training signals kept unchanged.
 
+**Empirical findings (curve_001, injected NOT physical):**
+- `touch_gate[n] == (proximity[n-64] > 0.98)` verified with zero mismatches (3,168,000 samples)
+- 256 frames had gate high with proximity < 0.98 (threshold boundary cases)
+- **Prior proximity==1 rule empirically contradicted** for v7 injected controls
+- Scope: curve_001 only; other curves not yet reviewed
+
 **What is unknown:**
-- Whether real TouchOSC/Sentire streams satisfy `proximity >= touch_gate` (under investigation)
-- Sensor noise characteristics
+- Whether real physical TouchOSC/Sentire streams satisfy `proximity >= touch_gate` (under investigation)
+- Sensor noise characteristics in physical capture
 - Latency from physical touch to OSC message to SC control
 - Whether synthetic fixture matches real controller behavior
 - Whether model touch_gate corresponds to proximity > 0.98 threshold (do NOT equate without evidence)
+- Whether physical capture exhibits same 64-sample delay as injected v7 controls
 
-**Calibration requirement:** Record real controller streams; verify coupling rule sample-wise; document any violations. Do not assume discrepancy invalidates actual controls.
+**Calibration requirement:** Record real physical controller streams; verify coupling rule sample-wise; document any violations. Do not assume discrepancy invalidates actual controls. Do not assume proximity==1 during active touch (empirically contradicted for v7).
 
 ---
 
@@ -498,11 +551,12 @@ warmup = ("FP_STAB_WARMUP".getenv ? "4").asInteger;
 **Physical (real controller):**
 - Controls from OSC/MIDI/sensors (TouchOSC, Sentire)
 - **Sentire clarification (direct user direction):** Touch EVENT originates at proximity > 0.98; proximity can remain on after sound ends; existing training signals unchanged
+- **Dataset_v7 curve_001 (independently verified, injected NOT physical):** `touch_gate[n] == (proximity[n-64] > 0.98)` with zero mismatches; 256 frames gate high with proximity < 0.98; prior proximity==1 rule empirically contradicted
 - Coupling must be verified sample-wise; do NOT equate model touch_gate to threshold without evidence
-- Timing includes network/hardware latency
+- Timing includes network/hardware latency; v7 injected controls exhibit 64-sample delay
 - Use: final validation before deployment
 
-**Red flag:** Treating synthetic test results (especially from unverified or uncorrected fixture) as evidence of physical controller behavior or model performance. Assuming discrepancy between synthetic and physical necessarily invalidates actual controls.
+**Red flag:** Treating synthetic test results (especially from unverified or uncorrected fixture) as evidence of physical controller behavior or model performance. Assuming discrepancy between synthetic and physical necessarily invalidates actual controls. Conflating injected controls (Dataset_v7 ch8/ch9) with physical capture. Assuming proximity==1 during active touch (empirically contradicted for v7).
 
 ---
 
@@ -617,6 +671,9 @@ return "INCONCLUSIVE", checks
 - Prescribe max(proximity, gate) or proximity==1 for Sentire without evidence
 - Claim historical Sentire behavior empirically verified
 - Assume discrepancy between synthetic and physical necessarily invalidates actual controls
+- Conflate Dataset_v7 injected controls (ch8/ch9) with physical capture
+- Assume proximity==1 during active touch (empirically contradicted for v7: 256 frames gate high with proximity < 0.98)
+- Treat curve_001 verification as generalizable without reviewing other curves
 
 **DO:**
 - Verify source hashes before copying
@@ -628,9 +685,12 @@ return "INCONCLUSIVE", checks
 - Distinguish milestone Sweep.kr fixture from preserved d115546 Line.kr/LFPulse fixture
 - Verify candidate coupled fixture captures sample-wise before claiming compliance
 - Cite integrated preserved branch `orch/forestpad-preserve-w/1-harness`, not ephemeral /tmp paths
-- Mark previous proximity==1 interpretation under review/superseded per Sentire clarification
+- Mark previous proximity==1 interpretation under review/superseded per Sentire clarification and empirical findings
 - Attribute direct user clarification for Sentire behavior; note investigation underway
 - Distinguish archived synthetic fixture facts from intended physical contract
+- Distinguish Dataset_v7 injected controls (ch8/ch9) from physical capture
+- Cite §1.11 empirical findings for curve_001 (independently verified injected controls)
+- Note 64-sample delay in v7 touch gate derivation; verify physical capture timing separately
 
 ---
 
@@ -653,8 +713,13 @@ return "INCONCLUSIVE", checks
 - Integrated preserved branch `orch/forestpad-preserve-w/1-harness`: `scripts/forestpad_stability/verify_wav.py`
 - Integrated preserved branch `orch/forestpad-preserve-w/1-harness`: `scripts/forestpad_stability/jack_observer.py`
 - Integrated preserved branch `orch/forestpad-preserve-w/1-harness`: `scripts/forestpad_stability/run_harness.py`
+- `/home/marcello/sentire/Recordings/Dataset_v7_13ch_20261210` (curve_001 empirically reviewed)
+- `/home/marcello/Documents/polyddsp-fork-wt-M/configs/multivoice/forestPad.yaml`
+- `/home/marcello/Documents/polyddsp-fork-wt-M/data_v7.py`
 
 **Direct user clarification (Sentire):** Touch EVENT originates at proximity > 0.98; proximity can remain on after triggered sound ends; existing training signals unchanged. Investigation underway.
+
+**Empirical findings (independently reviewed):** Dataset_v7 curve_001: `touch_gate[n] == (proximity[n-64] > 0.98)` verified zero mismatches (3,168,000 samples); 256 frames gate high with proximity < 0.98; prior proximity==1 rule empirically contradicted for v7 injected controls. Source wiring: `touchDetectionSignal > 0.98` triggers `Env.perc(0.01, 3.5)`. Two independent reviewers confirmed.
 
 **Gaps identified:**
 - Physical controller validation not yet performed
@@ -665,7 +730,9 @@ return "INCONCLUSIVE", checks
 - Marker detection algorithm not specified
 - Candidate coupled fixture requires captured control verification
 - Sentire touch_gate correspondence to proximity > 0.98 threshold (under investigation)
-- Previous proximity==1 interpretation marked under review/superseded
+- Previous proximity==1 interpretation marked under review/superseded (empirically contradicted for v7)
+- Dataset_v7 curves beyond curve_001 not yet independently reviewed
+- Export .ts manifest proving exact checkpoint lineage not available
 
 ---
 
@@ -685,6 +752,9 @@ return "INCONCLUSIVE", checks
 | Handoff document | Present | `/home/marcello/Documents/interactive_ddsp/docs/FORESTPAD_HANDOFF_20261214.md` |
 | Milestone probe source | Present | `/home/marcello/Documents/polyddsp-runs/forestpad-milestone-20261214/source/stability_probe.scd` |
 | Monitored harness | Preserved | Integrated branch `orch/forestpad-preserve-w/1-harness` |
+| Dataset_v7 curve_001 | Empirically reviewed | `/home/marcello/sentire/Recordings/Dataset_v7_13ch_20261210` |
+| forestPad.yaml config | Present | `/home/marcello/Documents/polyddsp-fork-wt-M/configs/multivoice/forestPad.yaml` |
+| data_v7.py loader | Present | `/home/marcello/Documents/polyddsp-fork-wt-M/data_v7.py` |
 
 ---
 
@@ -692,11 +762,13 @@ return "INCONCLUSIVE", checks
 
 | Term | Definition |
 |------|------------|
-| **Coupling rule** | `proximity >= touch_gate - 1e-6` (synthetic); Sentire touch EVENT at proximity > 0.98 (under investigation) |
+| **Coupling rule** | `proximity >= touch_gate - 1e-6` (synthetic); Sentire touch EVENT at proximity > 0.98 (under investigation); Dataset_v7 curve_001: `touch_gate[n] == (proximity[n-64] > 0.98)` (empirically verified, injected controls) |
 | **DiskOut** | SuperCollider UGen for writing audio to disk; circular buffer behavior |
+| **Injected controls** | Scripted control signals (Dataset_v7 ch8/ch9), NOT physical capture |
 | **K2A** | Control-rate to audio-rate conversion (timing uncalibrated) |
 | **NN.ar** | `nn.ar` SuperCollider extension for running TorchScript models |
 | **Observer** | `JackObserver` class monitoring JACK graph without creating ports |
 | **RSS** | Resident Set Size (memory usage in KiB) |
 | **Synthetic** | Fixture-generated controls (Line.kr, LFPulse.kr, Sweep.kr, etc.) |
 | **Physical** | Real controller/sensor streams (TouchOSC, Sentire, etc.) |
+| **touchDetectionSignal** | Source signal > 0.98 triggers `Env.perc(0.01, 3.5)` (Dataset_v7 wiring) |
