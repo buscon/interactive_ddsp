@@ -1,4 +1,4 @@
-# forestPad Phase 4: controller and sustained-touch protocols
+# forestPad Phase 4: controller capture protocols
 
 **Branch:** `orch/forestpad-phase4-w/2-design`
 **Document type:** Protocol design (design only, not execution authorization)
@@ -11,39 +11,29 @@
 ## Executive Summary
 
 This document specifies candidate protocols for forestPad physical-controller
-capture. It distinguishes evidence-based protocols from known limitations.
+capture. All proposals are unvalidated and require separately reviewed plan and
+explicit user authorization before any live work.
 
-**Critical constraint:** This document describes protocol *design only*.
-Execution of live JACK/audio tests requires a separately reviewed plan and
-explicit user authorization. Never play five-channel captures directly:
-**channel 1 contains unscaled f0_Hz control (up to 220)**, and channels 2-4
-contain DC control steps.
+**Critical constraints:**
+- This document describes protocol *design only*.
+- Do not stop/reconfigure shared JACK; stop only owned session processes.
+- Never play five-channel captures directly; channel 1 contains unscaled f0_Hz
+  control (up to 220), channels 2-4 contain DC control steps.
 
 ---
 
-## 1. Provenance and Source References
+## 1. Provenance
 
 ### 1.1 Phase 3 Baseline
 
 **Baseline commit:** `90b2f0ca6cde20e03847e713efd42ed192eaa863`
 
-| Reference | SHA-256 | Location |
-|-----------|---------|----------|
-| Phase 3 design | — | `docs/FORESTPAD_PHASE3_DESIGN.md` |
-| Phase 3 results | — | `docs/FORESTPAD_PHASE3_RESULTS.md` |
-| Calibration protocol | — | `docs/FORESTPAD_CALIBRATION_PROTOCOL.md` |
-| Characterization spec | — | `docs/FORESTPAD_CHARACTERIZATION_SPEC.md` |
-| Handoff document | `55362002acf26568edd345400fda5b6904947b72ad860704261e309d8d147319` | `/home/marcello/Documents/interactive_ddsp/docs/FORESTPAD_HANDOFF_20261214.md` |
-| Control semantics | — | `docs/FORESTPAD_CONTROL_SEMANTICS.md` |
-
-**Source files referenced in Phase 3 (read-only, not modified):**
-
-| Path | SHA-256 | Purpose |
-|------|---------|---------|
-| `/home/marcello/sentire/Sounds/02_forestPad.scd` | — | Sentire sound environment source |
-| `/home/marcello/Documents/polyddsp-fork-wt-export/polyddsp/export/nnar.py` | — | Model input/output interface |
-| `/home/marcello/Documents/polyddsp-fork-wt-export/polyddsp/data_v7.py` | — | Dataset_v7 loader |
-| `/home/marcello/sentire/Recordings/Dataset_v7_13ch_20261210/curve_001.aiff` | — | Empirically reviewed training source |
+| Reference | Location |
+|-----------|----------|
+| Phase 3 design | `docs/FORESTPAD_PHASE3_DESIGN.md` |
+| Phase 3 results | `docs/FORESTPAD_PHASE3_RESULTS.md` |
+| Handoff document | `docs/FORESTPAD_HANDOFF_20261214.md` (read-only reference) |
+| Control semantics | `docs/FORESTPAD_CONTROL_SEMANTICS.md` (read-only reference) |
 
 ### 1.2 Model Interface (Verified Neutral)
 
@@ -55,7 +45,7 @@ contain DC control steps.
 **No timer input** is part of the model interface. Timer behavior is internal to
 each Sentire sound environment.
 
-### 1.3 Sentire User Direction (Verified)
+### 1.3 Sentire User Direction (Read-only Reference)
 
 From `/home/marcello/Documents/interactive_ddsp/docs/FORESTPAD_CONTROL_SEMANTICS.md`:
 
@@ -65,8 +55,7 @@ From `/home/marcello/Documents/interactive_ddsp/docs/FORESTPAD_CONTROL_SEMANTICS
 > inactive.
 
 **Verified at:**
-- `02_forestPad.scd` lines 12, 32, 36, 78, 119-122, 152-160
-- `dataset_v7_13ch_20261210/curve_001.aiff` channel mapping
+- `/home/marcello/sentire/Sounds/02_forestPad_curve_001.aiff` (read-only source)
 
 ---
 
@@ -93,22 +82,16 @@ From `/home/marcello/Documents/interactive_ddsp/docs/FORESTPAD_CONTROL_SEMANTICS
 **Resolution (Neon verification):**
 
 The modulation behavior is **internal to the Sentire sound environment**,
-governed by timer logic in `02_forestPad.scd`:
-
-- Lines 12, 32, 36: Timer initiated on touch start
-- Lines 78, 119-122, 152-160: Timer mapping to cutoff/detune via `Sweep.kr`
-- Proximity lag (3s) is separate control-path behavior, not timer
-
-**Model interface:** The NNar export (`nnar.py`) accepts only
-`[f0_Hz, proximity, touch_gate]` as inputs. **No timer value is transmitted**
-over OSC or exposed to the model.
+governed by timer logic in `02_forestPad_curve_001.aiff` source. The model
+interface accepts only `[f0_Hz, proximity, touch_gate]` as inputs. **No timer
+value is transmitted** over OSC or exposed to the model.
 
 ### 2.3 Deferred: Sustained-Touch Comparison
 
 | Topic | Status | Reason |
 |-------|--------|--------|
 | Original-versus-model comparison | Deferred | Requires separate reviewed plan |
-| Timer-based comparison | Not applicable | Timer internal to Sentire |
+| Modulation measurement | Deferred | Requires separate reviewed plan |
 
 ---
 
@@ -156,7 +139,7 @@ synchronized capture and safe post-processing.
    ```
    Channel 0: NN.ar output (audio)
    Channel 1: f0_Hz (Hz, unscaled; may reach 220)
-   Channel 2: proximity (0.0–1.0, Sentire-derived)
+   Channel 2: raw sensor (0.0–1.0, Sentire-derived)
    Channel 3: touch_gate (0.0 or 1.0, Sentire-derived)
    Channel 4: marker impulse (0.0 or 1.0, K2A conversion)
    ```
@@ -181,6 +164,7 @@ synchronized capture and safe post-processing.
    - Check `all_samples_finite: true`
    - Log peak absolute value
    - Do not scale or normalize; preserve original amplitude
+   - Reject nonfinite samples and peak >1.0 before conversion
 
 3. **Playback instructions:**
    - Initial playback at low volume
@@ -216,10 +200,10 @@ synchronized capture and safe post-processing.
      },
      "controls": {
        "f0_max": <float>,
-       "proximity_min": <float>,
-       "proximity_max": <float>,
-       "touch_gate_min": <float>,
-       "touch_gate_max": <float>
+       "sensor_min": <float>,
+       "sensor_max": <float>,
+       "gate_min": <float>,
+       "gate_max": <float>
      },
      "clock": {
        "source": "jack_default",
@@ -276,7 +260,7 @@ synchronized capture and safe post-processing.
 
 3. **Stop and cleanup:**
    - On any preflight failure, abort before starting capture
-   - On any runtime error, stop JACK immediately
+   - On any runtime error, stop only owned session processes (NOT shared JACK)
    - Clean up any temporary files created during session
    - Log all cleanup actions
 
@@ -314,19 +298,6 @@ Do not proceed without explicit user authorization after design review.
    - Compare original vs model values
    - Report statistical significance if applicable
 
-### 4.2 Timer Behavior (Clarification)
-
-**Claim:** "User reports modulation after ~3s handled internally by Sentire, NOT OSC stream"
-
-**Verified:**
-- `02_forestPad.scd` lines 12, 32, 36, 78, 119-122, 152-160 implement timer
-- Timer maps to cutoff/detune via `Sweep.kr`
-- Proximity lag (3s) is separate, not timer-based
-- Model interface accepts only `[f0_Hz, proximity, touch_gate]`
-
-**Conclusion:** No timer OSC is emitted. Timer is evaluated entirely within
-SuperCollider.
-
 ---
 
 ## 5. Evidence Summary
@@ -336,7 +307,7 @@ SuperCollider.
 | Clock domains | JACK default 48 kHz / 256 frames | Observed |
 | Marker semantics | Channel 4 K2A(Impulse.kr) | Verified in source |
 | Model inputs | `[f0_Hz, proximity, touch_gate]` | Verified in `nnar.py` |
-| No timer OSC | Not in model interface | Verified |
+| No timer OSC to model | Not in model interface | Verified |
 
 ---
 
@@ -381,14 +352,11 @@ SuperCollider.
 - `docs/FORESTPAD_PHASE4_PLAN.md` (this worktree)
 - `docs/FORESTPAD_PHASE3_DESIGN.md` (this worktree)
 - `docs/FORESTPAD_PHASE3_RESULTS.md` (this worktree)
-- `docs/FORESTPAD_CALIBRATION_PROTOCOL.md` (this worktree)
-- `docs/FORESTPAD_CHARACTERIZATION_SPEC.md` (this worktree)
 - `docs/FORESTPAD_HANDOFF_20261214.md` (read-only reference)
 - `docs/FORESTPAD_CONTROL_SEMANTICS.md` (read-only reference)
-- `/home/marcello/sentire/Sounds/02_forestPad.scd` (read-only, Neon verified)
+- `/home/marcello/sentire/Sounds/02_forestPad_curve_001.aiff` (read-only, Neon verified)
 - `/home/marcello/Documents/polyddsp-fork-wt-export/polyddsp/export/nnar.py` (read-only)
 - `/home/marcello/Documents/polyddsp-fork-wt-export/polyddsp/data_v7.py` (read-only)
-- `/home/marcello/sentire/Recordings/Dataset_v7_13ch_20261210` (read-only)
 
 **User clarifications incorporated:**
 - Timer modulation is internal to Sentire sound environment, not OSC stream
