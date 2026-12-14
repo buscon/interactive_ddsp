@@ -192,7 +192,7 @@ server.waitForBoot({{
 
     // Measure CPU during playback
     synth = Synth(\\fp_cycle, [\\bufnum, buf.bufnum], server);
-    
+
     // Sample CPU multiple times during the cycle
     {{
         var elapsed = 0;
@@ -219,7 +219,7 @@ server.waitForBoot({{
 
     // Write metadata
     var f = File(metaPath, "w");
-    f.write("{{" ++ 
+    f.write("{{" ++
         "\\"loaded\\":true," ++
         "\\"server_sr\\":" ++ server.sampleRate.asString ++ "," ++
         "\\"block_size\\":" ++ blockSize.asString ++ "," ++
@@ -332,7 +332,7 @@ def run_cycle(
             try:
                 import soundfile as sf
                 audio, sr = sf.read(str(out_wav), dtype="float64")
-                
+
                 # Check for NaN/Inf
                 if np.isnan(audio).any():
                     result.has_nan = True
@@ -344,7 +344,7 @@ def run_cycle(
                 # Calculate RMS
                 result.rms = float(np.sqrt(np.mean(audio ** 2)))
                 result.is_silent = result.rms < DEFAULT_RMS_THRESHOLD
-                
+
                 if result.is_silent and not result.errors:
                     result.errors.append(f"Output silent (RMS={result.rms:.2e} < {DEFAULT_RMS_THRESHOLD})")
 
@@ -379,7 +379,7 @@ def log_result(log_file: Path, result: CycleResult) -> None:
     )
     if result.errors:
         line += f" | {'; '.join(result.errors)}"
-    
+
     with open(log_file, "a") as f:
         f.write(line + "\n")
 
@@ -471,7 +471,7 @@ class TestForestPadCrash:
         model_env = os.environ.get("NN_AR_MODEL_PATH")
         if model_env:
             return Path(model_env)
-        
+
         # Try default locations
         candidates = [
             Path.home() / "Documents" / "polyddsp-runs" / "export" / "forestPad.ts",
@@ -480,7 +480,7 @@ class TestForestPadCrash:
         for p in candidates:
             if p.is_file():
                 return p
-        
+
         pytest.skip(f"Model not found. Set NN_AR_MODEL_PATH or place at {candidates[0]}")
 
     def test_nn_ar_installed(self):
