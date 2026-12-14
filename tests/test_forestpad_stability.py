@@ -3,6 +3,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -11,6 +12,131 @@ import soundfile as sf
 sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
 from forestpad_stability import run_harness
 from forestpad_stability.verify_wav import analyze_capture
+
+
+@pytest.fixture(autouse=True)
+def offline_safety(monkeypatch):
+    """Block real JACK, child processes, signals, and process discovery."""
+    def forbidden(*_args, **_kwargs):
+        pytest.fail("unexpected real external operation")
+
+    class FakeObserver:
+        def __init__(self, server, rate, period):
+            self.configuration = {"server": server, "sample_rate": rate,
+                                  "period_frames": period}
+        def check(self):
+            pass
+        def close(self):
+            pass
+        def snapshot(self, target):
+            return {"inputs": [f"{target}:in_1", f"{target}:in_2"],
+                    "outputs": [f"{target}:out_1", f"{target}:out_2"]}
+
+    monkeypatch.setattr(run_harness, "JackObserver", FakeObserver)
+    monkeypatch.setattr(run_harness, "_preflight_runtime", lambda: {"path": "mock-native"})
+    monkeypatch.setattr(run_harness.ctypes, "CDLL", forbidden)
+    monkeypatch.setattr(run_harness.subprocess, "Popen", forbidden)
+    monkeypatch.setattr(run_harness.subprocess, "run", forbidden)
+    monkeypatch.setattr(run_harness, "allocate_port", lambda: 43210)
+    monkeypatch.setattr(run_harness, "_process_identity", lambda *_: None)
+    monkeypatch.setattr(run_harness, "_session_members", forbidden)
+    monkeypatch.setattr(run_harness, "_leader_stat", forbidden)
+    monkeypatch.setattr(run_harness, "_rss_kib", forbidden)
+    monkeypatch.setattr(run_harness, "_pidfd_for_identity", lambda *_: None)
+    monkeypatch.setattr(run_harness, "_fd_exited", lambda *_: False)
+    monkeypatch.setattr(run_harness.os, "pidfd_open", forbidden)
+    monkeypatch.setattr(run_harness.os, "waitid", forbidden)
+    monkeypatch.setattr(run_harness.os, "kill", forbidden)
+    monkeypatch.setattr(run_harness.os, "killpg", forbidden)
+    monkeypatch.setattr(run_harness.signal, "pidfd_send_signal", forbidden)
+    monkeypatch.setattr(run_harness.signal, "signal", lambda *_: run_harness.signal.SIG_DFL)
+    monkeypatch.setattr(run_harness.signal, "getsignal", lambda *_: run_harness.signal.SIG_DFL)
+    # main() selects a server in os.environ. Keep those changes test-local.
+    monkeypatch.setattr(run_harness.os, "environ", dict(run_harness.os.environ))
+
+
+def _server(pid=654322):
+    return dict(pid=pid, pgrp=654321, session_id=654321, start_time=778,
+                executable="scsynth", argv=["scsynth", "-u", "43210"])
+
+
+def _metadata(env, server, *, completed=True):
+    return dict(server_pid=server["pid"], port=int(env["FP_STAB_PORT"]),
+                mode=env["FP_STAB_MODE"], jack_name=env["FP_STAB_JACK_NAME"],
+                probe_completed=completed)
+
+
+def _mock_monitor(monkeypatch, proc, server, *, on_exit=None, outcomes=None, calls=None):
+    """Simulate kernel observations; exercise real drain, finish and reporting.
+
+    The supervisor can be scripted or real. During drain the leader has exited
+    and the session is empty; retained handles still require exit verification.
+    """
+    clock = [100.]
+    handles = {}
+    seen = set()
+    draining = False
+    monitor_type = run_harness._Monitor
+    attach = monitor_type.attach
+
+    def sleep(seconds):
+        clock[0] += seconds
+
+    def pin(identity, name, port):
+        assert name not in handles.values()
+        assert identity["executable"] == name
+        if name == "scsynth":
+            assert identity == server and port == 43210
+        fd = identity["pid"]
+        handles[fd] = name
+        return fd
+
+    def attach_and_discover(monitor, child):
+        assert child is proc
+        attach(monitor, child)
+        monitor.discover()
+        if server is not None:
+            assert monitor.identities["scsynth"] == server
+
+    def reserved(monitor):
+        nonlocal draining
+        draining = True
+        return True
+
+    def exited(fd):
+        name = handles[fd]
+        if not draining:
+            return False
+        if name not in seen:
+            seen.add(name)
+            if calls is not None:
+                calls.append(name)
+            if on_exit:
+                on_exit(name)
+        outcome = (outcomes or {}).get(name, True)
+        if outcome == "raise":
+            raise RuntimeError(f"{name} cleanup exploded")
+        # A negative observation forces actual identity revalidation. The
+        # synthetic process table no longer matches, so no signal is safe.
+        return outcome
+
+    def wait(timeout):
+        assert timeout == 0 and draining
+        return proc.poll()
+
+    monkeypatch.setattr(run_harness, "time", SimpleNamespace(
+        monotonic=lambda: clock[0], time=lambda: clock[0], sleep=sleep))
+    monkeypatch.setattr(run_harness, "os", SimpleNamespace(
+        environ=run_harness.os.environ, close=handles.pop, getpid=lambda: 1))
+    monkeypatch.setattr(run_harness, "_pidfd_for_identity", pin)
+    monkeypatch.setattr(run_harness, "_fd_exited", exited)
+    monkeypatch.setattr(run_harness, "_same_process", lambda *_: not draining)
+    monkeypatch.setattr(run_harness, "_session_members",
+                        lambda leader: [] if draining or server is None else [server])
+    monkeypatch.setattr(monitor_type, "attach", attach_and_discover)
+    monkeypatch.setattr(monitor_type, "poll", lambda monitor: proc.poll())
+    monkeypatch.setattr(monitor_type, "_confirm_reservation", reserved)
+    monkeypatch.setattr(proc, "wait", wait, raising=False)
 
 
 @pytest.fixture
@@ -155,17 +281,17 @@ def test_execute_checks_complete_log_after_owned_process_cleanup(tmp_path, monke
     }
     monkeypatch.setenv("JACK_DEFAULT_SERVER", "selected")
     monkeypatch.setenv("JACK_NO_START_SERVER", "1")
-    monkeypatch.setattr(run_harness, "measure_jack_configuration", lambda *_: {
-        "sample_rate": 48000, "period_frames": 256, "server": "selected",
-    })
     monkeypatch.setattr(run_harness, "allocate_port", lambda: 43210)
     monkeypatch.setattr(run_harness, "_process_identity", lambda _pid: dict(identity))
     monkeypatch.setattr(run_harness.subprocess, "Popen", lambda *_a, **_k: fake)
 
-    def supervise(*_args):
+    def supervise(monitor, *_args):
         (tmp_path / "sclang.log").write_text(
-            "JackDriver: client name is 'forestpad_latecheck'\n"
+            f"JackDriver: client name is '{monitor.target}'\n"
         )
+        (tmp_path / "meta.json").write_text(json.dumps(dict(
+            probe_completed=True, server_pid=server_identity["pid"], mode=monitor.mode,
+            port=monitor.port, jack_name=monitor.target)))
         return 0, {
             "normal_completion": True, "supervisor_wall_clock_s": 2,
             "scsynth_identity": server_identity, "scsynth_pid": server_identity["pid"],
@@ -173,13 +299,12 @@ def test_execute_checks_complete_log_after_owned_process_cleanup(tmp_path, monke
 
     monkeypatch.setattr(run_harness, "supervise_probe", supervise)
 
-    def terminate_sclang(*_args):
-        with (tmp_path / "sclang.log").open("a") as log:
-            log.write("ERROR: late asynchronous boot failure\n")
-        return True
+    def on_exit(name):
+        if name == "sclang":
+            with (tmp_path / "sclang.log").open("a") as log:
+                log.write("ERROR: late asynchronous boot failure\n")
 
-    monkeypatch.setattr(run_harness, "_terminate_owned_process", terminate_sclang)
-    monkeypatch.setattr(run_harness, "_terminate_owned_scsynth", lambda *_a: True)
+    _mock_monitor(monkeypatch, fake, server_identity, on_exit=on_exit)
     status, report = run_harness.execute(args, tmp_path)
     assert status == 1
     assert report["runtime_log"]["log_errors"] == [
@@ -295,6 +420,7 @@ def test_run_directories_are_unique(tmp_path):
 
 def test_compile_only_does_not_launch_jack(monkeypatch, tmp_path):
     called = []
+    monkeypatch.setattr(run_harness, "JackObserver", lambda *_: pytest.fail("unexpected JACK access"))
     monkeypatch.setattr(run_harness.subprocess, "Popen",
                         lambda *a, **k: called.append(a) or None)
     monkeypatch.setattr(run_harness, "compile_probe", lambda *a: (True, "GATE-COMPILE-OK"))
@@ -339,7 +465,7 @@ def test_stereo_preboot_environment_and_private_bus_guards():
 @pytest.mark.parametrize("name", ["", "has space", "bad:name", "bad;cmd", "a" * 64])
 def test_invalid_jack_server_is_rejected_before_measurement(monkeypatch, tmp_path, name):
     monkeypatch.setenv("JACK_DEFAULT_SERVER", name)
-    monkeypatch.setattr(run_harness, "measure_jack_configuration",
+    monkeypatch.setattr(run_harness, "JackObserver",
                         lambda *a: pytest.fail("unexpected JACK access"))
     args = run_harness.argparse.Namespace(sr=48000, period=256, bufsize=1024, warmup=4)
     status, _ = run_harness.execute(args, tmp_path)
@@ -430,7 +556,7 @@ def test_cleanup_refuses_reused_pid_and_does_not_signal_dead_original(monkeypatc
     assert run_harness._terminate_owned_scsynth(identity, 49999)
 
 
-def test_missing_metadata_fails_closed_without_signaling_child(tmp_path, monkeypatch):
+def test_missing_metadata_and_no_discovery_never_signal_child(tmp_path, monkeypatch):
     identity = {
         "pid": 654321, "ppid": 1, "pgrp": 654321, "session_id": 654321,
         "start_time": 777, "executable": "sclang",
@@ -446,9 +572,6 @@ def test_missing_metadata_fails_closed_without_signaling_child(tmp_path, monkeyp
     )
     monkeypatch.setenv("JACK_DEFAULT_SERVER", "selected")
     monkeypatch.setenv("JACK_NO_START_SERVER", "1")
-    monkeypatch.setattr(run_harness, "measure_jack_configuration", lambda *_: {
-        "sample_rate": 48000, "period_frames": 256, "server": "selected",
-    })
     monkeypatch.setattr(run_harness, "allocate_port", lambda: 49999)
     monkeypatch.setattr(run_harness, "verify_sc_client_name", lambda *_: None)
     monkeypatch.setattr(run_harness, "_process_identity", lambda _pid: dict(identity))
@@ -456,12 +579,14 @@ def test_missing_metadata_fails_closed_without_signaling_child(tmp_path, monkeyp
     monkeypatch.setattr(run_harness, "supervise_probe", lambda *_a: (3, {
         "error": "probe timed out", "supervisor_wall_clock_s": 1,
     }))
-    monkeypatch.setattr(run_harness, "_signal_identity",
-                        lambda *_a, **_k: pytest.fail("must not signal without metadata"))
-    monkeypatch.setattr(run_harness, "_terminate_owned_process", lambda *_a: True)
+    calls = []
+    _mock_monitor(monkeypatch, fake, None, calls=calls)
     status, report = run_harness.execute(args, tmp_path)
     assert status != 0
-    assert "metadata absent" in report["cleanup_error"]
+    assert calls == ["sclang"] and not report["monitoring"]["signals"]
+    assert "scsynth ownership unverified; no child signal sent" in report["cleanup_error"]
+    assert "probe timed out" in report["error"]
+    assert not report["runtime_log"]["log_complete"]
 
 
 def test_supervisor_timeout_is_distinct_from_normal_exit(tmp_path, monkeypatch):
@@ -484,15 +609,14 @@ def test_execute_analysis_exception_is_nonzero(tmp_path, monkeypatch):
     monkeypatch.setattr(run_harness, "allocate_port", lambda: 43210)
     monkeypatch.setenv("JACK_DEFAULT_SERVER", "selected")
     monkeypatch.setenv("JACK_NO_START_SERVER", "1")
-    monkeypatch.setattr(run_harness, "measure_jack_configuration", lambda *_: {
-        "sample_rate": 48000, "period_frames": 256, "server": "selected",
-    })
     launched = {}
+    server = _server()
     def fake_popen(*args, **kwargs):
         launched.update(command=args[0], env=kwargs["env"])
         return fake
     monkeypatch.setattr(run_harness.subprocess, "Popen", fake_popen)
     def fake_supervise(*_args):
+        (tmp_path / "meta.json").write_text(json.dumps(_metadata(launched["env"], server)))
         (tmp_path / "sclang.log").write_text(
             f"JackDriver: client name is '{launched['env']['FP_STAB_JACK_NAME']}'\n"
         )
@@ -505,10 +629,13 @@ def test_execute_analysis_exception_is_nonzero(tmp_path, monkeypatch):
         "start_time": 777, "executable": "sclang",
         "argv": ["/usr/bin/sclang", "probe.scd"],
     })
-    monkeypatch.setattr(run_harness, "_terminate_owned_process", lambda *_a: True)
+    _mock_monitor(monkeypatch, fake, server)
     status, report = run_harness.execute(args, tmp_path)
     assert status != 0
     assert "analysis fault" in report["error"]
+    assert report["scsynth_identity"] == server
+    assert report["runtime_log"]["log_complete"]
+    assert "cleanup_error" not in report
     assert launched["env"]["JACK_DEFAULT_SERVER"] == "selected"
     assert launched["env"]["JACK_NO_START_SERVER"] == "1"
     assert launched["env"]["FP_STAB_JACK_SERVER"] == "selected"
@@ -548,29 +675,27 @@ def test_final_verdict_after_cleanup(tmp_path, monkeypatch, capsys, late):
     out = tmp_path / f"out-{len(list(tmp_path.iterdir()))}"
     launched = {}
     fake = FakeProc([0])
-    identity = {"pid": fake.pid, "pgrp": fake.pid, "session_id": fake.pid,
+    identity = {"pid": fake.pid, "ppid": 1, "pgrp": fake.pid, "session_id": fake.pid,
                 "start_time": 1, "executable": "sclang"}
-    server = {"pid": 654322}
+    server = _server()
     monkeypatch.setattr(run_harness, "allocate_port", lambda: 43210)
-    monkeypatch.setattr(run_harness, "measure_jack_configuration", lambda *_: {})
     monkeypatch.setattr(run_harness, "_process_identity", lambda *_: identity)
     def popen(*_a, **kw):
         launched.update(kw["env"])
         return fake
     monkeypatch.setattr(run_harness.subprocess, "Popen", popen)
     def supervise(*_a):
+        (out / "meta.json").write_text(json.dumps(_metadata(launched, server)))
         (out / "sclang.log").write_text(
             f"JackDriver: client name is '{launched['FP_STAB_JACK_NAME']}'\n")
         sf.write(out / "capture.wav", valid_samples(), 48000, subtype="FLOAT")
         return 0, {"scsynth_identity": server}
     monkeypatch.setattr(run_harness, "supervise_probe", supervise)
-    def cleanup(*_a):
-        if late is not None:
+    def cleanup(name):
+        if name == "sclang" and late is not None:
             with (out / "sclang.log").open("a") as log:
                 log.write(late + "\n")
-        return True
-    monkeypatch.setattr(run_harness, "_terminate_owned_process", cleanup)
-    monkeypatch.setattr(run_harness, "_terminate_owned_scsynth", lambda *_: True)
+    _mock_monitor(monkeypatch, fake, server, on_exit=cleanup)
     status = run_harness.main(["--out", str(out), "--model", str(model),
                                "--jack-server", "selected", "--mode", "continuous",
                                "--duration", "0"])
@@ -612,12 +737,11 @@ def _run_report_case(tmp_path, monkeypatch, capsys, *, sclang_cleanup=True,
     out = tmp_path / f"report-out-{len(list(tmp_path.iterdir()))}"
     launched = {}
     fake = FakeProc([0])
-    identity = {"pid": fake.pid, "pgrp": fake.pid, "session_id": fake.pid,
+    identity = {"pid": fake.pid, "ppid": 1, "pgrp": fake.pid, "session_id": fake.pid,
                 "start_time": 1, "executable": "sclang"}
-    server = {"pid": 654322}
+    server = _server()
     calls = []
     monkeypatch.setattr(run_harness, "allocate_port", lambda: 43210)
-    monkeypatch.setattr(run_harness, "measure_jack_configuration", lambda *_: {})
     monkeypatch.setattr(run_harness, "_process_identity", lambda *_: identity)
 
     def popen(*_args, **kwargs):
@@ -649,7 +773,8 @@ def _run_report_case(tmp_path, monkeypatch, capsys, *, sclang_cleanup=True,
         if metadata == "deep":
             meta_path.write_text("[" * 10000 + "0" + "]" * 10000)
         else:
-            meta = [] if metadata == "array" else {"server_pid": server["pid"]}
+            meta = [] if metadata == "array" else _metadata(
+                launched, server, completed=supervisor_status == 0)
             meta_path.write_text(json.dumps(meta))
         details = {"scsynth_identity": server}
         if supervisor_status == 3:
@@ -662,36 +787,25 @@ def _run_report_case(tmp_path, monkeypatch, capsys, *, sclang_cleanup=True,
 
     monkeypatch.setattr(run_harness, "supervise_probe", supervise)
 
-    def cleanup_sclang(*_args):
-        calls.append("sclang")
-        if sclang_cleanup == "raise":
-            raise RuntimeError("sclang cleanup exploded")
-        return sclang_cleanup
-
-    def cleanup_scsynth(*_args):
-        calls.append("scsynth")
-        if scsynth_cleanup == "raise":
-            raise RuntimeError("scsynth cleanup exploded")
-        return scsynth_cleanup
-
-    monkeypatch.setattr(run_harness, "_terminate_owned_process", cleanup_sclang)
-    monkeypatch.setattr(run_harness, "_terminate_owned_scsynth", cleanup_scsynth)
     if poll_error:
         def raise_poll():
             raise OSError("poll unavailable")
         monkeypatch.setattr(fake, "poll", raise_poll)
-    status = run_harness.main([
-        "--out", str(out), "--model", str(model), "--jack-server", "selected",
-        "--mode", "continuous", "--duration", "0",
-    ])
+    with monkeypatch.context() as lifecycle:
+        _mock_monitor(lifecycle, fake, server, calls=calls, outcomes={
+            "sclang": sclang_cleanup, "scsynth": scsynth_cleanup})
+        status = run_harness.main([
+            "--out", str(out), "--model", str(model), "--jack-server", "selected",
+            "--mode", "continuous", "--duration", "0",
+        ])
     report = json.loads((out / "report.json").read_text())
     return status, report, capsys.readouterr().out, calls
 
 
 @pytest.mark.parametrize(("which", "outcome", "diagnostic"), [
-    ("sclang", False, "could not safely terminate owned sclang"),
+    ("sclang", False, "sclang identity changed; refusing signal"),
     ("sclang", "raise", "sclang cleanup exploded"),
-    ("scsynth", False, "owned scsynth identity changed"),
+    ("scsynth", False, "scsynth identity changed; refusing signal"),
     ("scsynth", "raise", "scsynth cleanup exploded"),
 ])
 def test_cleanup_failure_modes_are_independent_and_reported(
@@ -704,6 +818,8 @@ def test_cleanup_failure_modes_are_independent_and_reported(
     assert status == report["harness_exit_code"] == 1
     assert report["verdict"] == report["runtime_verdict"] == "FAIL"
     assert diagnostic in report["cleanup_error"]
+    assert not report["monitoring"]["signals"]
+    assert report["initial_runtime_verdict"] == "INCONCLUSIVE"
     assert report["runtime_log"]["log_complete"] is False
     assert printed.startswith("FAIL:")
 
@@ -719,7 +835,7 @@ def test_cleanup_attempts_remaining_owned_process_after_first_failure(
     assert calls == ["sclang", "scsynth"]
     assert status == report["harness_exit_code"] == 1
     assert ("sclang cleanup" in report["cleanup_error"]
-            if first_raises else "could not safely terminate owned sclang" in report["cleanup_error"])
+            if first_raises else "sclang identity changed; refusing signal" in report["cleanup_error"])
     assert "scsynth cleanup" in report["cleanup_error"]
     assert report["runtime_log"]["log_complete"] is False
     assert report["verdict"] == report["runtime_verdict"] == "FAIL"
@@ -811,40 +927,23 @@ def test_supervisor_recursive_metadata_preserves_identity_for_cleanup(
 
     proc = TransitionProc()
     monkeypatch.setattr(run_harness, "allocate_port", lambda: 43210)
-    monkeypatch.setattr(run_harness, "measure_jack_configuration", lambda *_: {})
     monkeypatch.setattr(run_harness, "_process_identity", lambda *_: {
         "pid": fake.pid, "ppid": 1, "pgrp": fake.pid,
         "session_id": fake.pid, "start_time": 1, "executable": "sclang",
     })
-    monkeypatch.setattr(
-        run_harness, "_capture_scsynth_identity",
-        lambda candidate, port, session: scsynth_identity
-        if candidate == scsynth_identity["pid"] and port == 43210 and session == fake.pid
-        else None,
-    )
     monkeypatch.setattr(run_harness, "_rss_kib", lambda _pid: None)
-    monkeypatch.setattr(run_harness.time, "monotonic", lambda: 100.0)
-    monkeypatch.setattr(run_harness.time, "sleep", lambda *_: None)
 
     def popen(*_args, **kwargs):
         launched.update(kwargs["env"])
-        (out / "meta.json").write_text(json.dumps({
-            "probe_completed": True, "server_pid": scsynth_identity["pid"],
-        }))
+        (out / "meta.json").write_text(json.dumps(
+            _metadata(launched, scsynth_identity, completed=False)))
         (out / "sclang.log").write_text(
             f"JackDriver: client name is '{kwargs['env']['FP_STAB_JACK_NAME']}'\n")
         sf.write(out / "capture.wav", valid_samples(), 48000, subtype="FLOAT")
         return proc
 
     monkeypatch.setattr(run_harness.subprocess, "Popen", popen)
-    monkeypatch.setattr(
-        run_harness, "_terminate_owned_process",
-        lambda *_args: cleanup_calls.append("sclang") or True,
-    )
-    monkeypatch.setattr(
-        run_harness, "_terminate_owned_scsynth",
-        lambda identity, port: cleanup_calls.append("scsynth") or identity == scsynth_identity,
-    )
+    _mock_monitor(monkeypatch, proc, scsynth_identity, calls=cleanup_calls)
 
     status = run_harness.main([
         "--out", str(out), "--model", str(model), "--jack-server", "selected",
@@ -852,6 +951,8 @@ def test_supervisor_recursive_metadata_preserves_identity_for_cleanup(
     ])
     report = json.loads((out / "report.json").read_text())
     assert cleanup_calls == ["sclang", "scsynth"]
+    assert report["scsynth_identity"] == scsynth_identity
+    assert report["monitoring"]["snapshots"] == 1
     assert status == report["harness_exit_code"] == 1
     assert report["metadata_cleanup_error"].startswith("RecursionError:")
     assert "RecursionError" in report["error"]
@@ -890,20 +991,11 @@ def test_supervisor_filesystem_and_poll_errors_retain_identity_for_cleanup(
 
     proc = FaultProc()
     monkeypatch.setattr(run_harness, "allocate_port", lambda: 43210)
-    monkeypatch.setattr(run_harness, "measure_jack_configuration", lambda *_: {})
     monkeypatch.setattr(run_harness, "_process_identity", lambda _pid: {
         "pid": proc.pid, "ppid": 1, "pgrp": proc.pid,
         "session_id": proc.pid, "start_time": 1, "executable": "sclang",
     })
-    monkeypatch.setattr(
-        run_harness, "_capture_scsynth_identity",
-        lambda candidate, port, session: server_identity
-        if candidate == server_identity["pid"] and port == 43210 and session == proc.pid
-        else None,
-    )
     monkeypatch.setattr(run_harness, "_rss_kib", lambda _pid: None)
-    monkeypatch.setattr(run_harness.time, "monotonic", lambda: 100.0)
-    monkeypatch.setattr(run_harness.time, "sleep", lambda *_: None)
     original_exists = Path.exists
     metadata_exists_calls = 0
 
@@ -931,23 +1023,15 @@ def test_supervisor_filesystem_and_poll_errors_retain_identity_for_cleanup(
 
     def popen(*_args, **kwargs):
         launched.update(kwargs["env"])
-        (out / "meta.json").write_text(json.dumps({
-            "probe_completed": True, "server_pid": server_identity["pid"],
-        }))
+        (out / "meta.json").write_text(json.dumps(
+            _metadata(launched, server_identity, completed=False)))
         (out / "sclang.log").write_text(
             f"JackDriver: client name is '{kwargs['env']['FP_STAB_JACK_NAME']}'\n")
         sf.write(out / "capture.wav", valid_samples(), 48000, subtype="FLOAT")
         return proc
 
     monkeypatch.setattr(run_harness.subprocess, "Popen", popen)
-    monkeypatch.setattr(
-        run_harness, "_terminate_owned_process",
-        lambda *_args: cleanup_calls.append("sclang") or True,
-    )
-    monkeypatch.setattr(
-        run_harness, "_terminate_owned_scsynth",
-        lambda identity, port: cleanup_calls.append("scsynth") or identity == server_identity,
-    )
+    _mock_monitor(monkeypatch, proc, server_identity, calls=cleanup_calls)
 
     status = run_harness.main([
         "--out", str(out), "--model", str(model), "--jack-server", "selected",
@@ -957,6 +1041,7 @@ def test_supervisor_filesystem_and_poll_errors_retain_identity_for_cleanup(
     assert cleanup_calls == ["sclang", "scsynth"]
     assert status == report["harness_exit_code"] == 1
     assert report["scsynth_identity"] == server_identity
+    assert report["monitoring"]["snapshots"] == 1
     assert "supervision failed" in report["error"] or "poll failed" in report["error"]
     assert report["verdict"] == report["runtime_verdict"] == "FAIL"
     assert capsys.readouterr().out.startswith("FAIL:")
