@@ -24,7 +24,9 @@ UPPER_SUM = sum(1.0 / k for k in UPPER)
 
 
 class MossAndMist(SoundSpec):
-    def __init__(self):
+    def __init__(self, pitch_drift: bool = False, noise_flutter: bool = False,
+                 slow_breathing: bool = False):
+        active = pitch_drift or noise_flutter or slow_breathing
         super().__init__(
             name="mossAndMist", patch_stem="05_moss_and_mist",
             partials=[(1.0,)] * 4 + [UPPER, (1.0, 2.02, 3.5)],
@@ -32,7 +34,17 @@ class MossAndMist(SoundSpec):
                                     (1.0, 0.0, 0.0)]),
             n_continuous=5, n_harmonics=8,
             touch_envs=[(0.05, 0.8)], movement_voices=(0, 1, 2, 3),
-            delays=(0, 0))
+            delays=(0, 0),
+            lfo_mul=([(0,), (1,), (2,), (3,), (4,), (), (), (), ()]
+                     if active and pitch_drift else
+                     [(), (), (), (), (), (), (), (), ()] if active else ()))
+        self.ablation_active = active
+        self.pitch_drift = pitch_drift
+        self.noise_flutter = noise_flutter
+        self.slow_breathing = slow_breathing
+        self.register_buffer("ablation_rates", torch.tensor(
+            [0.11, 0.17, 0.23, 0.31, 0.41, 2.3, 3.7, 5.9, 0.2]),
+            persistent=False)
         self.register_buffer("harmonic", torch.tensor([1.0, 2.0, 3.0, 4.0]),
                              persistent=False)
         self.upper_sum = UPPER_SUM
@@ -51,5 +63,15 @@ class MossAndMist(SoundSpec):
         hum = (lin(p, 0.0, 1.0, 0.2, 1.2) * 0.18 * (1.0 - 0.25 * p) * lag0 * 0.8)
         upper = hum.unsqueeze(1) * self.upper_sum
         nominal = torch.cat([hum.unsqueeze(1) / k, upper, 0.3 * 0.6 * one], dim=1)
+        if self.ablation_active:
+            drift = p * (0.01 + 0.006 * timer).clamp(0.0, 0.15)
+            drift = drift if self.pitch_drift else torch.zeros_like(p)
+            flutter = 0.18 * p if self.noise_flutter else torch.zeros_like(p)
+            breath = 0.175 * p if self.slow_breathing else torch.zeros_like(p)
+            depth = torch.cat([drift.unsqueeze(-1).expand(B, T, 5),
+                               flutter.unsqueeze(-1).expand(B, T, 3),
+                               breath.unsqueeze(-1)], dim=-1)
+            rate = self.ablation_rates.view(1, 1, 9).expand(B, T, 9)
+            return mult, nominal, depth, rate
         none = p.new_zeros(B, T, 0)
         return mult, nominal, none, none

@@ -66,6 +66,7 @@ from polyddsp.model.decoder import MonoDecoder, _MLP
 from polyddsp.model.noise import FilteredNoise
 from polyddsp.model.sentire_envelope import SentireEnvelope, SOUND_ENVELOPES
 from polyddsp.model.sounds import make_sound
+from polyddsp.model.sounds.moss_and_mist import MossAndMist
 from polyddsp.model.sounds.forest_pad import (
     DRONE_LEVEL_HI, DRONE_LEVEL_LO, MOVEMENT_VOICES, N_CONTINUOUS_FOREST,
     N_HARMONICS_FOREST, N_VOICES_FOREST, PITCH_BASE, PITCH_DETUNE_SIGN,
@@ -413,12 +414,27 @@ class SentireMultiVoiceDDSP(nn.Module):
         mlp_layers: int = 3,
         voice_embedding_dim: int = VOICE_EMB_DIM,
         use_noise: bool = True,
+        pitch_drift: bool = False,
+        noise_flutter: bool = False,
+        slow_breathing: bool = False,
     ):
         """``envelope_name`` is the sound. ``n_voices``, ``n_continuous`` and
         ``n_harmonics`` default to the sound's own numbers; if given, the first
-        two must match them."""
+        two must match them. The three exploratory ablation flags are moss-only
+        and fixed for the model's lifetime. Never reuse a stream state between
+        configurations: create a fresh state with ``initial_stream_state``."""
         super().__init__()
-        sound = make_sound(envelope_name)
+        ablation = pitch_drift or noise_flutter or slow_breathing
+        if ablation and envelope_name != "mossAndMist":
+            raise ValueError("ablation flags are only supported for mossAndMist")
+        sound = (MossAndMist(pitch_drift, noise_flutter, slow_breathing)
+                 if ablation else make_sound(envelope_name))
+        self.pitch_drift = pitch_drift
+        self.noise_flutter = noise_flutter
+        self.slow_breathing = slow_breathing
+        self.register_buffer("ablation_phase", torch.tensor(
+            [0.0, 0.7, 1.4, 2.1, 2.8, 0.0, 0.7, 1.4, 2.1]
+            if ablation else [0.0] * sound.n_lfo), persistent=False)
         n_voices = sound.n_voices if n_voices is None else n_voices
         n_continuous = sound.n_continuous if n_continuous is None else n_continuous
         n_harmonics = sound.n_harmonics if n_harmonics is None else n_harmonics
@@ -572,6 +588,8 @@ class SentireMultiVoiceDDSP(nn.Module):
             final,
             torch.cat([prev_d, depth], dim=1)[:, -2:].reshape(B, 2 * M).double(),
             torch.cat([prev_r, rate], dim=1)[:, -2:].reshape(B, 2 * M).double()], dim=1)
+        if self.pitch_drift or self.noise_flutter or self.slow_breathing:
+            return depth_a * torch.sin(phase + self.ablation_phase), new_aux
         return depth_a * torch.sin(phase), new_aux
 
     def partial_weights(self, harm_logits: torch.Tensor,
@@ -630,6 +648,8 @@ class SentireMultiVoiceDDSP(nn.Module):
         """Like ``forward`` but continues from ``state`` and returns the new
         one. Samples beyond the last whole frame are dropped."""
         B = gate.shape[0]
+        if self.pitch_drift and movement is not None:
+            raise ValueError("pitch drift cannot be combined with external movement")
         V = self.n_voices
         hop = self.frame_hop
         T = gate.shape[1] // hop
@@ -731,7 +751,11 @@ class SentireMultiVoiceDDSP(nn.Module):
             nz = nz.reshape(B, V, n)
             audible = ((torch.arange(n, device=gate.device) >= hop).unsqueeze(0)
                        | (state.started > 0)).float()
-            cont = cont + nz[:, :nc].sum(dim=1) * audible
+            if self.noise_flutter:
+                flutter_gain = (1.0 + lfo_a[:, :, 5:8].sum(dim=-1)).clamp(0.35, 1.65)
+                cont = cont + (nz[:, :nc] * flutter_gain.unsqueeze(1)).sum(dim=1) * audible
+            else:
+                cont = cont + nz[:, :nc].sum(dim=1) * audible
             if self.single_touch_env:
                 touch = touch + nz[:, nc:].sum(dim=1) * audible
             else:
@@ -741,6 +765,8 @@ class SentireMultiVoiceDDSP(nn.Module):
                     touch = touch + (touch_nz * pick).sum(dim=1) * audible * envs[:, g]
             last_logits = noise_logits[:, :, -1]
 
+        if self.slow_breathing:
+            cont = cont * (1.0 + lfo_a[:, :, 8]).clamp(min=0.25)
         cont = cont * sounding
         if self.single_touch_env:
             touch = touch * env_a
