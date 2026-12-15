@@ -29,3 +29,16 @@ Exceptions: none for training/eval decisions. Pure formatting/typo fixes may ski
   verification tie-breaker → `claude-agent/sonnet`; **plans & results review → `claude-agent/opus`**.
 - `/orchestrate` and `/orchestrate-git`: always show the task breakdown table
   (task, agent, model ID, file ownership) at the plan gate before approval.
+
+## Standing constraints (added 2026-12-15)
+
+See `docs/PROMPTING_GUIDE.md`; skills in `.claude/skills/`; hooks in `.claude/hooks/guard.py`.
+
+- Held-out takes `007`, `014`, `020`, `830737` stay unopened unless separately authorised.
+- Never play raw multichannel captures; do not start, stop or reconfigure shared JACK.
+- Never commit audio, plots, checkpoints or original Sentire `.scd` patches.
+- Never push to `TeeJayBaker/PolyDDSP` or to the local-path `origin`; publish to
+  `https://github.com/buscon/interactive_ddsp.git` without force, auditing the outgoing range first.
+- The checkout is often dirty: use a separate worktree from fetched GitHub `main`.
+- Report verified, unverified and blocked items separately; scoped test runs are reported as scoped.
+- Preserve historical controls; do not reframe their touch/proximity relationship.
