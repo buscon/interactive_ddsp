@@ -1,0 +1,18 @@
+{
+  "forestPad": {
+    "file": "Sounds/02_forestPad.scd",
+    "sha256": "71265b7441c106e4f280448d3dff195268594dec89da24ef8ab7f8b413268be8"
+  },
+  "whisperingCanopy": {
+    "file": "Sounds/01_canopy.scd",
+    "sha256": "cfbd4773f3d5102d49de87f4078687bff4fa9f8340959a54de70d49f11e9432a"
+  },
+  "mossAndMist": {
+    "file": "Sounds/05_moss_and_mist.scd",
+    "sha256": "36217583430e56d0ef476424524ab2d2a230fab4f294cbd12209d6cfc0cffef6"
+  },
+  "harmonicSwarm": {
+    "file": "Sounds/03_harmonicSwarm.scd",
+    "sha256": "54e65bc5f0e5e564a4fc3d8b05d5090a2d8b4b86918c5e52e928a1558cd184cb"
+  }
+}

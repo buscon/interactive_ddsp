@@ -1,0 +1,33 @@
+# whisperingCanopy multi-voice model
+name: whisperingCanopy
+# No v7 dataset has been recorded for this sound yet: set data_root before training.
+data_root: /home/marcello/sentire/Recordings/Dataset_v7_13ch_whisperingCanopy
+split: train            # train only
+delays:                 # patch limiter latency removed from the targets (samples)
+  continuous: 1920
+  touch: 0
+model:
+  envelope_name: whisperingCanopy
+  sr: 48000
+  frame_hop: 192        # 250 fps
+  n_voices: 8          # 5 continuous + 3 touch
+  n_continuous: 5
+  n_harmonics: 4        # H per voice (ratio table (8, 4))
+  noise_bands: 129
+  voice_embedding_dim: 8
+  z_dim: 16
+  gru_hidden: 256
+  mlp_hidden: 256
+  mlp_layers: 3
+loss:
+  spectral:
+    fft_sizes: [8192, 4096, 2048, 1024, 512, 256, 128, 64]
+    weights:
+      mix: 1.0
+      continuous_stem: 1.0
+      touch_stem: 1.0
+lr: 3e-4
+grad_clip: 3.0
+warmup_steps: 500       # linear LR warm-up
+val_every: 1000         # full val takes; stops after 3 rises in a row
+ckpt_every: 1000
