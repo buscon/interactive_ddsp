@@ -66,7 +66,9 @@ python3 prepare_paired_take.py \
 Each output directory contains:
 - `aligned_controls.npz` — control matrix and validity mask
 - `alignment_manifest.json` — metadata and channel definitions
-- `audio.wav` — mono 48kHz PCM audio
+
+The aligner does not write audio. Copy the matching mono 48 kHz PCM
+recording into the directory as `audio.wav` before training.
 
 ### 2. Configure Training
 
@@ -311,3 +313,7 @@ The number of channels in the manifest must match the npz file. Re-run `prepare_
 - **`archive/`** — Legacy code, configs, and data from v5-v9 experiments
 
 See [`docs/README.md`](docs/README.md) for documentation index and [`archive/README.md`](archive/README.md) for archived materials.
+
+## License
+
+This project is licensed under the GNU General Public License v3.0 (see [`LICENSE`](LICENSE)). The vendored `third_party/polyddsp` component keeps its own MIT license in `third_party/polyddsp/LICENSE`.
