@@ -112,13 +112,85 @@ Namespace inode numbers (outer → inspect; ephemeral):
   EOF within the post-wait observation window. No independent process census
   or proof of whole-job kill. These are not hard bounds on supervisor cleanup.
 
-## Before reconsidering
+## Host capability follow-up (2026-12-16)
 
-Obtain a separately verified runtime and offline CPU-only dependency closure
-as specified in [04](04-sandbox.md). Use a group-free identity, review
-procfs, network and syscall policy, and require delegated aggregate limits
-with externally observed whole-job termination. Repeat inert checks against
-that exact image with an independent observer and retained raw evidence,
-including descriptor inventory and input integrity. Local compiler, static
-libc and launcher provenance were not authenticated. No real input is
-authorized by this experiment.
+The supplied host investigation reports `setpriv --no-new-privs
+--clear-groups -- id -G` exited **127** at `setgroups` (EPERM). That
+credential-changing attempt was not repeated here. Read-only checks showed
+UID/GID 1000, the same 13 outer groups listed above, `CapEff` zero,
+`NoNewPrivs` 0, `gid_map` `0 0 4294967295` and `setgroups` `allow`.
+`allow` does not grant CAP_SETGID. Namespace GID translation can mask
+retained host memberships; it does not clear the supplementary group list.
+No independent host-side inspection of the live sandbox child's credentials
+was performed in this follow-up.
+
+Read-only reproduction in the launching service (cgroup v2):
+
+```sh
+grep -E '^(Uid|Gid|Groups|CapEff|NoNewPrivs):' /proc/self/status
+cat /proc/self/gid_map /proc/self/setgroups
+findmnt -no TARGET,FSTYPE,OPTIONS /sys/fs/cgroup
+cat /proc/self/cgroup
+/usr/bin/python3 -ISB - <<'PY'
+from pathlib import Path
+cg = Path("/sys/fs/cgroup") / Path("/proc/self/cgroup").read_text().strip().split("0::/")[1]
+for d in (cg, cg.parent, cg.parent.parent):
+    print(d, d.stat().st_uid)
+    for name in ("cgroup.controllers", "cgroup.subtree_control", "cpu.max",
+                 "memory.max", "pids.max", "cgroup.procs"):
+        f = d / name
+        if not f.exists():
+            print(name, "absent")
+            continue
+        text = f.read_text().strip()
+        print(name, len(text.splitlines()) if name == "cgroup.procs" else repr(text),
+              f.stat().st_uid)
+PY
+```
+
+Observed `/sys/fs/cgroup` mounted `cgroup2` with `rw,nsdelegate` among
+its options. Current path under `/user.slice/user-1000.slice/`:
+`user@1000.service/app.slice/hc-hold-c77a6b29.service`. Commands exited 0.
+
+| Level | Available controllers | Enabled for children | cpu.max | memory.max | pids.max | cgroup.procs lines |
+|---|---|---|---|---|---|---:|
+| Current service | memory pids | empty | absent | max | 153545 | 108 |
+| app.slice | cpu memory pids | memory pids | max 100000 | max | max | 0 |
+| user@1000.service | cpu memory pids | cpu memory pids | max 100000 | max | max | 0 |
+
+Counts are direct membership snapshots, not recursive totals; the supplied
+earlier service count was 105. The service is shared. The reported delegation
+to the user manager is consistent with UID 1000 ownership of the
+`user@1000.service` directory, `cgroup.procs` and `cgroup.subtree_control`.
+Ownership and mount flags do not establish exclusive delegation to this job
+or permission to change manager-owned policy. No private subtree was
+established, no cgroup files written, and no privileged changes made.
+These local values do not exclude tighter ancestor limits.
+
+## External prerequisites before reconsidering
+
+1. Have the host operator provision a non-root identity with **zero**
+   supplementary groups. Verify the actual job from outside its user
+   namespace and inside it, including capability sets and no-new-privileges.
+2. Obtain an exclusively delegated, disposable job subtree with `cpu`,
+   `memory` and `pids` enabled through the required ancestors. Keep the
+   supervisor outside the job and prevent workload migration or control-file
+   writes. Require placement before payload execution and verify effective
+   `memory.max`, `memory.swap.max`, `pids.max` and `cpu.max` against reviewed
+   numerical budgets. Never repurpose the shared service or user-manager tree.
+3. `cpu.max` bounds CPU bandwidth per period, not lifetime CPU consumption.
+   For a cumulative budget, an external watchdog must also monitor the
+   job's `cpu.stat` `usage_usec` delta from a pre-launch baseline, account
+   for sampling overshoot, and enforce a separate monotonic wall deadline.
+   Require tested whole-subtree `cgroup.kill` on breach or cleanup and
+   verify `cgroup.events` reports `populated 0` before releasing the job.
+   Missing controls, telemetry or teardown evidence remain blockers.
+
+4. Obtain a separately authenticated runtime and offline CPU-only dependency
+   closure as specified in [04](04-sandbox.md), including a signed image
+   digest checked against an independently trusted key, locked transitive
+   dependencies, hashes and separate patch review. Review procfs, network
+   and syscall policy. Repeat inert checks against that exact image with
+   an independent observer and retained raw evidence, including descriptor
+   inventory and input integrity. Local compiler, static libc and launcher
+   provenance were not authenticated. No real input is authorized.
