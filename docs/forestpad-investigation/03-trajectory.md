@@ -1,19 +1,20 @@
 # forestPad synthetic trajectory — offline design
 
-Keep the requested **three touches with a sweep**. Proposed phases:
+## Standard requested example (approximately 20 seconds)
 
-1. Start gate-off, sweep through proximity without touch, and reach mapped
-   unity before the first onset.
-2. Make two short touches, each followed by a distinct gate-off interval.
-   Keep mapped proximity at unity across each onset and release.
-3. Sustain the third touch for a target 22 seconds, allowing a one-second
-   margin at each end of a 20-second interior window. Release before
-   sweeping away and ending gate-off.
+1. **0–5 s:** three distinct touches, separated by gate-off intervals.
+2. **5–10 s:** proximity sweep without touch.
+3. **10–20 s:** sustained touch, separate from the three earlier touches.
 
-This proposes extending the third touch, not replacing the sweep with a
-single plateau. Sweep timing and feasibility remain open. If the requested
-sweep cannot accommodate the hold, agree on a separate long-touch trial
-before changing the protocol.
+## Separate extended matched comparison
+
+The standard example's final hold lasts 10 seconds. It cannot meet the
+matched comparison's requirement of **at least 20 seconds of uninterrupted
+touch**. The comparison needs a separate, longer file. For example, keeping
+the first two phases would put the hold at 10–30 s at minimum, with extra
+time for margins and release. This is a proposal requiring separate approval.
+Neither trajectory's feasibility is established. Do not alter the standard
+example or substitute the extended comparison without authorization.
 
 ## What the offline check establishes
 
@@ -33,9 +34,10 @@ proximity is allowed while inactive. No edge grace, shifting or repair.
 
 Returned intervals are `[first active, first inactive)` in samples, with
 array boundaries at 0 and length. At least one interval must contain
-960,000 consecutive samples. One inactive sample splits a run. Check the
-returned intervals against the three-touch plan separately; this minimum
-check does not certify count, sweep shape or margins.
+960,000 consecutive samples. One inactive sample splits a run. This minimum
+is for the matched comparison; the standard example alone will fail it by
+design. The validator permits any phase order and does not verify either
+example's touch count, timing, sweep shape or margins.
 
 ## Feasibility and authorization
 
