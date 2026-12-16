@@ -1,0 +1,14 @@
+{
+  "val_mix": 2.9519780476888022,
+  "val_continuous": 2.908667802810669,
+  "val_touch": 0.1745750904083252,
+  "val_loss": 6.035220940907797,
+  "loudness_corr": 0.9730471769968668,
+  "loudness_err_db": 2.2157135009765625,
+  "onset_err_ms": -0.010416666666666666,
+  "onset_abs_err_ms": 0.020833333333333332,
+  "onset_count": 12,
+  "onset_missed": 0,
+  "pre_onset_db": -100.97300949085586,
+  "pre_onset_db_recorded": -106.19100278027736
+}
