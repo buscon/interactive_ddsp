@@ -1,676 +1,1138 @@
-# Graph Report - interactive_ddsp  (2026-12-08)
+# Graph Report - graph-regen  (2026-12-16)
 
 ## Corpus Check
-- 142 files · ~2,007,810 words
-- Verdict: corpus is large enough that graph structure adds value.
-- Unclassified: 7 file(s) not represented in the graph (top: .scd 5, (none) 1, .csv 1)
+- cluster-only mode — file stats not available
 
 ## Summary
-- 2303 nodes · 3541 edges · 138 communities (118 shown, 20 thin omitted)
-- Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 70 edges (avg confidence: 0.89)
-- Token cost: 0 input · 0 output
+- 5080 nodes · 9103 edges · 235 communities (209 shown, 26 thin omitted)
+- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 279 edges (avg confidence: 0.89)
+- Token cost: 87,862 input · 3,361 output
 
 ## Graph Freshness
-- Built from commit: `372c5157`
+- Built from commit: `c6848576`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
-- paired_take.py
-- SensorDDSP
-- smoke_test_sensor_ddsp.py
-- os
-- sensor_ddsp.py
-- model
-- model
-- model
-- model
-- model
-- model
-- train_paired_ddsp.py
-- PairedTakeDataset
-- eval_stageB_v5.py
-- Track A Proof-of-Concept Report: DDSP vs RAVE Bake-off
-- eval_stageB.py
-- V9 Stage B — Final Report
-- pathlib
-- V7 Onset Rebuild Report
-- GenericControlDDSP
-- model
-- audit_onset_alignment.py
-- json
-- train
-- model
-- preprocess
-- V6 Ablation Final Report
-- .step
-- AlignedChunkDatasetV5
-- Headless Dataset Recording
-- TestSyntheticDataPipeline
-- V6 Ablation Brief for Claude Code Review
-- V6 Attack Ablation Report
-- V9 f0 Freeze Postmortem
-- numpy
-- Generic Multi-Control DDSP
-- sys
-- Full report: touch-event audit, v6 re-record, v9 trainer and first v9 run
-- V9 Stage B Results — NO-GO Decision
-- 4. Frame-Sampling Convention, ZOH State, Ordering, and Gaps
-- model
-- Collab Pipeline Release — Generic Multi-Control DDSP
-- V9 Attack-Lag Fix: Results
-- V9 Stage B Failure: Data Distribution Shift
-- model
-- model
-- model
-- model
-- TestConfigLoading
-- analyze_v6_lag.py
-- V9 Data Fix Report
-- Project Timeline - Interactive DDSP
-- train
-- train
-- train
-- Dataset v6: Channel Structure & Usage
-- GitHub Issues Update Summary
-- GitHub Projects - How to Set Up a Gantt Chart
-- proximity_viz.py
-- rebuild_onsets_from_audio.py
-- main
-- train
-- train
-- compute_shape_loss
-- confirm_attack_ab.py
-- V7 Plan — Onset-Weighted Multiscale Loss (v2, Mistral Models)
-- V9 Stage B Training Launch Report
-- V9 Status and Next Steps
-- prepare_aligned_data_v5.py
-- test_shape_loss_v9.py
-- V9 Stage B — Required Fixes Summary
-- V9 onset lag measurement on Dataset v6
-- prepare_aligned_data.py
-- TestShapeLoss
-- TestImportSmokeTests
-- TestReRunExistingTests
-- onset_weighting
-- data
-- data
-- data
-- data
-- data
-- Full Report — Touch-Event Restoration in Sensor DDSP (V6 → V8c)
-- Track A v6 Addendum (2026-11-21)
+- Audio Metrics and Preprocessing
+- Note Label Generation
+- Swarm Acceptance Verification
+- Sensor DDSP Model
+- Dataset Validation Preflight
+- Attack Lag Tests
+- Paired Take Alignment
+- Basic Pitch Note Extraction
+- Sentire Patch Description
+- Voice Formula Tests
+- ForestPad JACK Observer Tests
+- Aligned Chunk Dataset
+- Basic Pitch Model
+- Stage B Evaluation
+- Stage B Evaluation Copy
+- Legacy Data Preprocessing
+- Config Sensor v8b (Legacy)
+- Config Sensor v8b Control (Legacy)
+- Config Sensor v8c-a (Legacy)
+- Config Sensor v8c-b (Legacy)
+- Config Sensor v8b
+- Config Sensor v8b Control
+- Config Sensor v8c-a
+- Config Sensor v8c-b
+- ForestPad Dropout Test
+- Config Sensor v6 Onsetw (Legacy)
+- Config Sensor v6 Onsetw
+- Paired Take Dataset
+- Hydra Model Config
+- Aligned Sensor Data Prep
+- Config Sensor v9 (Legacy)
+- Config Sensor v9
+- SuperCollider Headless Debugging
+- Render Fixes Scripts
+- Multivoice DDSP Frontend State
+- RAVE Gate Evaluation
+- nn.ar SuperCollider Plugin
+- Collab Pipeline Release
+- Generic Control DDSP Tests
+- Generic DDSP Realtime Synth
+- Synthetic Comparison Helpers
+- Moss v7 Recording Config
+- Characterization Capture Tests
+- Shape Loss Tests
+- Offline Analysis Tests
+- Inference Rendering
+- Multivoice Model Tests
+- TorchScript Streaming Export Tests
+- Mono Decoder
+- Config Sensor v6 (Legacy)
+- Config Sensor v6
+- Harmonic Swarm Train Config
+- ForestPad Crash Experiment
+- Harmonic Swarm Config
+- Moss and Mist Config
+- Whispering Canopy Config
+- Harness Runner Recovery
+- Raw Audio Dataset
+- Config Sensor (Legacy)
+- Paired v1 Config
+- Config Sensor
+- PolyDDSP Multivoice Model
+- Shape Loss Unit Tests
+- Base Config (Legacy)
+- Base Config
+- Shape Loss Unit Tests Copy
+- ForestPad Config
+- PolyDDSP Streaming Export
+- Basic Pitch Preprocessing
+- Touch Onset Lag Analysis
+- Multivoice Training Script
+- Task 2 Integration Tests
+- Multiscale Spectral Loss
+- Stage B Evaluation Metrics
+- Sentire Envelope Mapping
+- V6 Ablation Brief
+- V7 Dataset Validation Tests
+- Loudness Extraction
+- JACK Observer
+- PolyDDSP Model
+- Sensor DDSP Smoke Tests
+- PolyDDSP Training
+- Onset Rebuild Report
+- Basic Pitch Windowed Tests
+- Dynamics Analysis Visualization
+- Audio Onset Audit
+- Synthetic Trajectory Tests
+- Run Monitor
+- Filtered Noise Synth
+- Real-time Sensor Server
+- Evaluation Metrics Pipeline
+- Soak Dropout Test
+- ForestPad Crash Cycle Tests
+- V7 Take Loader
+- Phase Accumulator
+- Sensor Data v6 Tests
+- V9 Quad5 Port Tests
+- Real-time Sensor Server Copy
+- JACK Observer Native
+- Signal Alignment
+- Synthetic Event Validation
+- Fixed-Chunk Training Utilities
+- Legacy Onset Alignment Audit
+- Aligned Chunk Dataset V5
+- Model Hyperparameter Config
+- Onset Alignment Audit
+- Model Hyperparameter Config
+- Soak Crash Test Cycles
+- Sensor Data V6 Tests
+- CLAP Audio Metrics
+- Maestro Dataset Config
+- Model Hyperparameter Config
+- Model Hyperparameter Config
+- Model Hyperparameter Config
+- Model Hyperparameter Config
+- Model Hyperparameter Config
+- Model Hyperparameter Config
+- Model Hyperparameter Config
+- Model Hyperparameter Config
+- Moss Ablation Tests
 - Sensor Sonification Plan
-- loss_weights
-- V8 Report
-- Key Findings (so far)
-- V7 Target Audibility Report — CORRECTED (Full Dataset)
-- V8c Brief for Opus — "no touch event in preds; staying-in-touch plays at touch time"
-- engine-ddsp
-- TestConfigValidation
-- TestEdgeCases
-- onset_weighting
-- onset_weighting
-- loss_weights
-- onset_weighting
-- loss_weights
-- onset_weighting
-- loss_weights
-- onset_weighting
-- Bake-off comparison: Track A (DDSP) vs Track B (RAVE) — sensor-driven synthesis on Sentire
-- V8 Conceptual Issue Brief — for Claude Opus 5.5 review
-- V8c Results Brief — for Opus verification (project rule: results gate)
-- make_onset_demo.py
-- Phase 0: Prototype Bake-off (DDSP vs RAVE)
-- test_v9_quad5_port.py
-- loss_weights
-- V7 Evaluation Report
-- RAVE arm decision rule (pre-written before mapper training)
-- Track B (RAVE) — Arm P results and bake-off position
-- SuperCollider Debugging Notes
-- TestBatchPreparation
-- .test_evaluate_model_basic
-- evaluate_model
-- Data Characteristics
+- Config and Checkpoint Tests
+- GuitarSet Dataset Config
+- Model Evaluation Utilities
+- V6 Onset Lag Analysis
+- GitHub Issues Update Summary
+- GitHub Projects Gantt Guide
+- Soak Test Runner
+- Additive Synth Parity
+- Basic Pitch Sine Resynthesis
+- Legacy Sensor DDSP Model
+- Fixed Chunk Dataset
+- Training Schedule Config
+- Training Schedule Config
+- Training Schedule Config
+- Training Schedule Config
+- Training Schedule Config
+- Training Schedule Config
+- Project Timeline Phases
+- Cycle Result Logging Tests
+- Multipitch MSE Metric
+- Learnable Reverb Module
+- Training Schedule Config
+- Training Schedule Config
+- Training Schedule Config
+- Training Schedule Config
+- Checkpoint and Training State
+- Process Termination Safety
+- Soak Test Unit Tests
+- Capture Verification Checks
+- Segment Dropout Testing
+- Checkpoint Resynthesis Rendering
+- FAD Audio Metric
+- Test Audio Fixtures
+- Import Smoke Tests
+- Regression Test Verification
+- V8 Onset Weighting Config
+- Dataset Data Config
+- Dataset Data Config
+- Dataset Data Config
+- Dataset Data Config
+- Dataset Data Config
+- V8 Onset Weighting Config
+- Dataset Data Config
+- Dataset Data Config
+- Dataset Data Config
+- Dataset Data Config
+- Dataset Data Config
+- Engine DDSP README
+- V8c Unit Tests
+- MFCC L1 Metric
+- Rising Edge Detection
+- Train Step Tests
+- V9 Loss Weights Config
+- V9 Loss Weights Config
+- V8 Run Report
+- Paired Config Validation
+- Model Edge Case Tests
+- Loudness L1 Metric
+- Voice ID Decoder
+- Onset Demo Rendering
+- Onset Weighting Config
+- Onset Weighting Config
+- Loss Weights Config
+- Onset Weighting Config
+- Loss Weights Config
+- Onset Weighting Config
+- Loss Weights Config
+- Onset Weighting Config
+- Onset Weighting Config
+- Onset Weighting Config
+- Loss Weights Config
+- Onset Weighting Config
+- Loss Weights Config
+- Onset Weighting Config
+- Loss Weights Config
+- Onset Weighting Config
+- DDSP vs RAVE Bake-off
+- V9 Quad5 Port Tests
+- Z Timbre Encoder
+- Project Agent Rules
+- OSC Message Parsing
+- Model Evaluation Metrics
+- Loss Weight Config
+- Loss Weight Settings
+- Phase 0 Bake-off Issues
+- OSC Message Loop
+- Run Tracking
+- Soak Test Results
+- Supervisor Process Tests
+- Evaluate Model Tests
+- Dataset Requirements
 - Implementation Roadmap
-- Multi-Sound Replay (Dataset Multiplication)
-- AGENTS.md — interactive_ddsp (project-local rules)
-- config_sensor_v9_armE_shape.yaml
-- config_sensor_v9_stageB.yaml
-- config_sensor_v9_stageB_fix.yaml
-- config_sensor_v9_stageB_fixed.yaml
-- V9 best listening set
-- Next Steps
+- Multi-Sound Replay Design
+- Lag Filter Tests
+- Legacy Config ArmE Shape
+- Legacy Config StageB
+- Legacy Config StageB Fix
+- Legacy Config StageB Fixed
+- Config ArmE Shape
+- Config StageB
+- Config StageB Fix
+- Config StageB Fixed
+- Near-Term Next Steps
 - Training Curriculum
-- add_shape_loss
-- _target_active_mask
-- TestSingleTrainingStep
 - Architecture Overview
-- Related Work
+- Related Work Survey
 - Project Goals
-- Success Criteria
-- Notes
-- run_both.sh
-- scripts/README.md
+- JIT Trace Noise Blocker
+- PolyDDSP
 
 ## God Nodes (most connected - your core abstractions)
-1. `SensorDDSP` - 76 edges
-2. `GenericControlDDSP` - 43 edges
-3. `AlignedChunkDatasetV5` - 40 edges
+1. `SensorDDSP` - 54 edges
+2. `PolyDDSP` - 47 edges
+3. `GenericControlDDSP` - 43 edges
 4. `PairedTakeDataset` - 39 edges
-5. `load_paired_take_manifest()` - 24 edges
-6. `multiscale_fft()` - 24 edges
-7. `safe_log()` - 22 edges
-8. `AlignedChunkDataset` - 21 edges
-9. `model` - 19 edges
-10. `align_paired_take()` - 19 edges
+5. `multiscale_fft()` - 29 edges
+6. `SentireMultiVoiceDDSP` - 28 edges
+7. `safe_log()` - 28 edges
+8. `FakeJack` - 27 edges
+9. `make_model()` - 25 edges
+10. `make_model()` - 25 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Executive Summary` --references--> `EngineDDSP`  [INFERRED]
-  SENSOR_SONIFICATION_PLAN.md → engine_ddsp/model.py
 - `v1.0-collab (2026-12-03)` --references--> `GenericControlDDSP`  [INFERRED]
   docs/COLLAB_PIPELINE_RELEASE.md → engine_ddsp/generic_ddsp.py
 - `v1.0-collab (2026-12-03)` --references--> `PairedTakeDataset`  [INFERRED]
   docs/COLLAB_PIPELINE_RELEASE.md → engine_ddsp/paired_data.py
-- `2. `engine_ddsp/sensor_data_v5.py`` --references--> `_set_notes_path()`  [INFERRED]
-  docs/archive/ONSET_REBUILD_REPORT.md → engine_ddsp/sensor_data_v5.py
-- `7. Open findings and candidate causes (nothing applied)` --references--> `frame_weights()`  [INFERRED]
-  docs/FULL_REPORT_v6_v9.md → engine_ddsp/sensor_ddsp.py
+- `test_null_connection_list_ambiguity_is_documented()` --uses--> `JackObserver`  [INFERRED]
+  tests/test_forestpad_observer.py → scripts/forestpad_stability/jack_observer.py
+- `TestSoakCrashTest` --uses--> `SoakCrashTest`  [INFERRED]
+  tests/test_soak.py → scripts/soak_crash.py
+- `TestCheckpointSaveLoad` --uses--> `GenericControlDDSP`  [INFERRED]
+  tests/test_train_paired_ddsp.py → engine_ddsp/generic_ddsp.py
 
 ## Import Cycles
 - None detected.
 
-## Communities (138 total, 20 thin omitted)
+## Hyperedges (group relationships)
+- **Headless recording pipeline (driver → Sentire → recording script)** — sc_headless_recording_run_both_scd, sc_headless_recording_main_headless_scd, sc_headless_recording_record_dataset_scd, sc_headless_recording_g_controller [EXTRACTED 0.90]
+- **Paired-take collab pipeline documentation** — docs_paired_take_v1, docs_collab_pipeline_release [INFERRED 0.85]
 
-### Community 0 - "paired_take.py"
-Cohesion: 0.08
-Nodes (27): align_paired_take(), _append_channel_event(), ChannelSpec, ClockFit, _inspect_audio_wav(), _is_finite_number(), load_paired_take_manifest(), _load_per_channel_events() (+19 more)
+## Communities (235 total, 26 thin omitted)
 
-### Community 1 - "SensorDDSP"
-Cohesion: 0.06
+### Community 0 - "Audio Metrics and Preprocessing"
+Cohesion: 0.03
+Nodes (36): main(), main(), build_synthetic_reverb(), compute_metrics_with_same_len(), compute_multiscale_loss(), compute_rms_envelope(), compute_spectral_centroid_envelope(), compute_touch_from_sensor() (+28 more)
+
+### Community 1 - "Note Label Generation"
+Cohesion: 0.04
+Nodes (43): f0_median(), main(), snap(), main(), estimate_f0(), find_attack(), lp_logenergy(), main() (+35 more)
+
+### Community 2 - "Swarm Acceptance Verification"
+Cohesion: 0.03
+Nodes (21): check_harmonic_structure(), check_peak_match_ratio(), check_take_independent(), find_peaks(), main(), spectrum(), validate_continuous_pitch(), validate_root_spectrum_consistency() (+13 more)
+
+### Community 3 - "Sensor DDSP Model"
+Cohesion: 0.04
 Nodes (23): _onset_from_touch(), SensorDDSP, _onset_touch(), test_default_buffer_unchanged(), test_kwarg_sets_buffer(), test_old_five_key_call_unchanged(), test_onset_weighting_pass_through(), test_set_attack_lag_after_load_state_dict() (+15 more)
 
-### Community 2 - "smoke_test_sensor_ddsp.py"
-Cohesion: 0.05
-Nodes (17): AlignedChunkDataset, estimate_f0_base(), _notes(), main(), test_dataset_alignment(), test_forward_pass(), test_git_untouched(), test_gradients() (+9 more)
+### Community 4 - "Dataset Validation Preflight"
+Cohesion: 0.06
+Nodes (37): check_pair(), compare(), historical_factory(), main(), strict_load(), validate(), verified(), assert_no_heldout() (+29 more)
 
-### Community 3 - "os"
+### Community 5 - "Attack Lag Tests"
+Cohesion: 0.06
+Nodes (39): _onset_touch(), test_default_buffer_unchanged(), test_kwarg_sets_buffer(), test_old_five_key_call_unchanged(), test_onset_weighting_pass_through(), test_set_attack_lag_after_load_state_dict(), test_set_attack_lag_device_dtype(), test_wrong_length_raises() (+31 more)
+
+### Community 6 - "Paired Take Alignment"
+Cohesion: 0.09
+Nodes (26): align_paired_take(), _append_channel_event(), ChannelSpec, ClockFit, _inspect_audio_wav(), _is_finite_number(), load_paired_take_manifest(), _load_per_channel_events() (+18 more)
+
+### Community 7 - "Basic Pitch Note Extraction"
 Cohesion: 0.08
-Nodes (12): multiscale_fft(), safe_log(), build_synthetic_reverb(), compute_metrics_with_same_len(), compute_multiscale_loss(), compute_rms_envelope(), compute_spectral_centroid_envelope(), compute_touch_from_sensor() (+4 more)
+Nodes (33): constrain_frequency(), drop_overlapping_pitch_bends(), get_infered_onsets(), get_pitch_bends(), _hz_to_midi(), midi_pitch_to_contour_bin(), NoteEvent, output_to_notes_polyphonic() (+25 more)
 
-### Community 4 - "sensor_ddsp.py"
-Cohesion: 0.10
-Nodes (11): EngineDDSP, _mlp(), amp_to_impulse_response(), fft_convolve(), gru(), harmonic_synth(), mlp(), remove_above_nyquist() (+3 more)
+### Community 8 - "Sentire Patch Description"
+Cohesion: 0.06
+Nodes (8): kr_steps(), lin(), linexp(), SoundSpec, ForestPad, HarmonicSwarm, MossAndMist, WhisperingCanopy
 
-### Community 5 - "model"
+### Community 9 - "Voice Formula Tests"
+Cohesion: 0.06
+Nodes (13): first_sound(), formula_hz(), kr_onset(), make_model(), peaks(), playing(), pure_envelope_model(), tap_table() (+5 more)
+
+### Community 10 - "ForestPad JACK Observer Tests"
+Cohesion: 0.06
+Nodes (19): fake_latch(), FakeJack, Function, observer(), test_callbacks_survive_gc_and_latch(), test_close_exception_retains_client_and_callbacks(), test_close_failure_and_double_close(), test_compiled_adapter_with_fake_jack() (+11 more)
+
+### Community 11 - "Aligned Chunk Dataset"
+Cohesion: 0.05
+Nodes (16): AlignedChunkDataset, _notes(), main(), test_dataset_alignment(), test_forward_pass(), test_git_untouched(), test_gradients(), test_optimiser_step() (+8 more)
+
+### Community 12 - "Basic Pitch Model"
+Cohesion: 0.07
+Nodes (16): basic_pitch_to_voices(), BasicPitchModel, _Conv2dSame, _HarmonicStacking, PitchEncoder, main(), test_cached_basic_pitch_allows_polyphonic(), test_cached_basic_pitch_returns_pitch_and_velocity() (+8 more)
+
+### Community 13 - "Stage B Evaluation"
+Cohesion: 0.06
+Nodes (27): count_valid_onsets(), main(), select_balanced_batch(), _apply_lfo_buffers(), build_synthetic_reverb(), compute_active_frame_metrics(), compute_attack_metrics(), compute_dynamics_metrics() (+19 more)
+
+### Community 14 - "Stage B Evaluation Copy"
+Cohesion: 0.06
+Nodes (27): count_valid_onsets(), main(), select_balanced_batch(), _apply_lfo_buffers(), build_synthetic_reverb(), compute_active_frame_metrics(), compute_attack_metrics(), compute_dynamics_metrics() (+19 more)
+
+### Community 15 - "Legacy Data Preprocessing"
+Cohesion: 0.06
+Nodes (17): block_average(), get_files(), load_multichannel(), preprocess_file(), run_preprocessing(), curve_from_4ch(), curve_from_csv(), main() (+9 more)
+
+### Community 16 - "Config Sensor v8b (Legacy)"
 Cohesion: 0.04
 Nodes (48): data, chunk_s, notes_json, root, train_curves, train_sounds, val_curves, val_sounds (+40 more)
 
-### Community 6 - "model"
+### Community 17 - "Config Sensor v8b Control (Legacy)"
 Cohesion: 0.04
 Nodes (48): data, chunk_s, notes_json, root, train_curves, train_sounds, val_curves, val_sounds (+40 more)
 
-### Community 7 - "model"
+### Community 18 - "Config Sensor v8c-a (Legacy)"
 Cohesion: 0.04
 Nodes (48): data, chunk_s, notes_json, root, train_curves, train_sounds, val_curves, val_sounds (+40 more)
 
-### Community 8 - "model"
+### Community 19 - "Config Sensor v8c-b (Legacy)"
 Cohesion: 0.04
 Nodes (48): data, chunk_s, notes_json, root, train_curves, train_sounds, val_curves, val_sounds (+40 more)
 
-### Community 9 - "model"
+### Community 20 - "Config Sensor v8b"
+Cohesion: 0.04
+Nodes (48): data, chunk_s, notes_json, root, train_curves, train_sounds, val_curves, val_sounds (+40 more)
+
+### Community 21 - "Config Sensor v8b Control"
+Cohesion: 0.04
+Nodes (48): data, chunk_s, notes_json, root, train_curves, train_sounds, val_curves, val_sounds (+40 more)
+
+### Community 22 - "Config Sensor v8c-a"
+Cohesion: 0.04
+Nodes (48): data, chunk_s, notes_json, root, train_curves, train_sounds, val_curves, val_sounds (+40 more)
+
+### Community 23 - "Config Sensor v8c-b"
+Cohesion: 0.04
+Nodes (48): data, chunk_s, notes_json, root, train_curves, train_sounds, val_curves, val_sounds (+40 more)
+
+### Community 24 - "ForestPad Dropout Test"
+Cohesion: 0.07
+Nodes (6): dropout_test(), ForestPadDropoutTest, main(), _MetricsRecord, TestForestPadDropout, _TestResult
+
+### Community 25 - "Config Sensor v6 Onsetw (Legacy)"
 Cohesion: 0.04
 Nodes (47): data, chunk_s, notes_json, root, train_curves, train_sounds, val_curves, val_sounds (+39 more)
 
-### Community 10 - "model"
+### Community 26 - "Config Sensor v6 Onsetw"
+Cohesion: 0.04
+Nodes (47): data, chunk_s, notes_json, root, train_curves, train_sounds, val_curves, val_sounds (+39 more)
+
+### Community 27 - "Paired Take Dataset"
+Cohesion: 0.07
+Nodes (3): v1.0-collab (2026-12-03), PairedTakeDataset, TestPairedTakeDataset
+
+### Community 28 - "Hydra Model Config"
+Cohesion: 0.04
+Nodes (47): ckpt, defaults, experiment, hydra, run, model, clip_seconds, frame_hop (+39 more)
+
+### Community 29 - "Aligned Sensor Data Prep"
+Cohesion: 0.07
+Nodes (16): align_sensor_to_audio(), compute_touch_time(), main(), read_proximity_curve(), align_sensor_to_audio(), compute_touch_time(), main(), read_proximity_curve() (+8 more)
+
+### Community 30 - "Config Sensor v9 (Legacy)"
 Cohesion: 0.04
 Nodes (46): data, align_audio, chunk_s, notes_json, root, train_curves, train_sounds, val_curves (+38 more)
 
-### Community 11 - "train_paired_ddsp.py"
-Cohesion: 0.08
-Nodes (9): TestLossFunctions, TestMaskHandling, evaluate_model(), load_config(), main(), masked_spectral_loss(), prepare_batch(), silence_loss_fn() (+1 more)
+### Community 31 - "Config Sensor v9"
+Cohesion: 0.04
+Nodes (46): data, align_audio, chunk_s, notes_json, root, train_curves, train_sounds, val_curves (+38 more)
 
-### Community 12 - "PairedTakeDataset"
-Cohesion: 0.09
-Nodes (4): PairedTakeDataset, TestPairedTakeDataset, write_aligned_take(), write_pcm16_wav()
-
-### Community 13 - "eval_stageB_v5.py"
-Cohesion: 0.07
-Nodes (23): _apply_lfo_buffers(), build_synthetic_reverb(), compute_active_frame_metrics(), compute_dynamics_metrics(), compute_hf_ratio(), compute_metrics_with_same_len(), compute_mod_depth(), compute_multiscale_loss() (+15 more)
-
-### Community 14 - "Track A Proof-of-Concept Report: DDSP vs RAVE Bake-off"
+### Community 32 - "SuperCollider Headless Debugging"
 Cohesion: 0.05
-Nodes (41): 1. Dataset & Alignment, 2. Model, 3. Training Recipe & Collapse Analysis, 4. Overfit Gate, 5. Stage B Held-Out Results, 6. Sensor Conditioning Evidence, 7. Curve-018 Ablation Anomaly, 8. Caveats & Reproducibility (+33 more)
+Nodes (43): Explicit completion flag (~recordingDone), Key Lesson: Command-Line sclang Execution, Key Lesson: Detecting Routine Completion, Key Lesson: Loading Scripts Programmatically, Loading scripts without outer parentheses, Routine States, Command-line sclang execution, SuperCollider Debugging Notes (+35 more)
 
-### Community 15 - "eval_stageB.py"
+### Community 33 - "Render Fixes Scripts"
+Cohesion: 0.08
+Nodes (18): apply_touch_dynamics(), analyze(), _check_path(), _frames(), high_frequency(), main(), metric_summary(), modulation() (+10 more)
+
+### Community 34 - "Multivoice DDSP Frontend State"
+Cohesion: 0.08
+Nodes (10): FrameFeatures, FrontendState, initial_state(), kr_perc(), SentireMultiVoiceDDSP, StreamState, timer_from_edges(), touch_envelope_kr() (+2 more)
+
+### Community 35 - "RAVE Gate Evaluation"
 Cohesion: 0.07
 Nodes (19): band_shape_corr(), load_files(), main(), __init__(), rms_env(), band_shape_corr(), main(), build_synthetic_reverb() (+11 more)
 
-### Community 16 - "V9 Stage B — Final Report"
-Cohesion: 0.05
-Nodes (38): Appendix: Commands, Available Files, Code (`engine_ddsp/sensor_ddsp.py`), Completed Runs, Config (`config_sensor_v9_stageB_fixed.yaml`), Critical: f0 Learning Failure, Current Behavior (After Fix), Data (`bakeoff_data_aligned_v6/index.json`) (+30 more)
-
-### Community 17 - "pathlib"
-Cohesion: 0.08
-Nodes (14): block_average(), Dataset, get_files(), load_multichannel(), preprocess_file(), run_preprocessing(), curve_from_4ch(), curve_from_csv() (+6 more)
-
-### Community 18 - "V7 Onset Rebuild Report"
+### Community 36 - "nn.ar SuperCollider Plugin"
 Cohesion: 0.06
-Nodes (23): 1. `config_sensor_v6_onsetw.yaml`, 1. `rebuild_onsets_from_audio.py`, 2. `bakeoff_notes_v5_audio.json`, 2. `engine_ddsp/sensor_data_v5.py`, 3. `audit_audio_onsets.py`, 3. `train_sensor_ddsp_v5.py`, Alignment Verification, Audio-derived Onsets Statistics (+15 more)
+Nodes (20): ModelState, frames_queued, h, loudness, module, out_fifo, out_fill, out_read (+12 more)
 
-### Community 20 - "model"
+### Community 37 - "Collab Pipeline Release"
+Cohesion: 0.05
+Nodes (37): 1. Prepare Your Data, 2. Write Manifest, 3. Validate & Align, 4. Train Model, 5. Monitor Training, Architecture, Changelog, Citation (+29 more)
+
+### Community 38 - "Generic Control DDSP Tests"
+Cohesion: 0.08
+Nodes (3): GenericControlDDSP, TestGenericControlDDSP, TestSingleTrainingStep
+
+### Community 39 - "Generic DDSP Realtime Synth"
+Cohesion: 0.11
+Nodes (9): amp_to_impulse_response(), fft_convolve(), gru(), harmonic_synth(), mlp(), remove_above_nyquist(), Reverb, scale_function() (+1 more)
+
+### Community 40 - "Synthetic Comparison Helpers"
+Cohesion: 0.12
+Nodes (25): aligned_view(), _binary(), _bounds(), common_crop(), extended_windows(), _index(), marker_lag(), _pair() (+17 more)
+
+### Community 41 - "Moss v7 Recording Config"
+Cohesion: 0.06
+Nodes (35): moss_safeguard, acceptance_blocked, commit, diagnostic_threshold_db, fail_closed, notes, recording_permitted, status (+27 more)
+
+### Community 42 - "Characterization Capture Tests"
+Cohesion: 0.13
+Nodes (31): analyze(), cli(), digest(), inputs(), summary(), test_audio_reads_are_bounded(), bounded(), test_bool_report_number_rejected() (+23 more)
+
+### Community 43 - "Shape Loss Tests"
+Cohesion: 0.07
+Nodes (13): add_shape_loss(), compute_shape_loss(), _frame_energy(), _read_w_shape(), _target_active_mask(), ComparisonFixtures, marker_delay(), synthetic_runs() (+5 more)
+
+### Community 44 - "Offline Analysis Tests"
+Cohesion: 0.09
+Nodes (17): test_am_depth_and_resolution(), test_bounds(), test_cli_no_clobber_and_repo_refusal(), test_fractional_boundaries_constant_envelope_and_output_symlinks(), test_header_guard_and_nonfinite(), test_hf_conventions_and_silence(), test_reject_heldout_and_symlinks(), test_replicates() (+9 more)
+
+### Community 45 - "Inference Rendering"
+Cohesion: 0.10
+Nodes (15): main(), _normalise_argv(), _cond(), test_decode_block_matches_mono_decoder(), test_load_run_errors_without_config(), test_main_end_to_end(), test_normalise_argv_accepts_both_spellings(), test_render_length_matches_non_frame_aligned_input() (+7 more)
+
+### Community 46 - "Multivoice Model Tests"
+Cohesion: 0.11
+Nodes (10): controls(), env_of(), make_model(), playing(), pulses(), TestModel, TestPatchDelays, TestStreaming (+2 more)
+
+### Community 47 - "TorchScript Streaming Export Tests"
+Cohesion: 0.13
+Nodes (23): build_model(), conditioning(), initial_state(), _load_generator(), render_reference(), stream(), test_480_sample_host_block_is_rejected_for_hop_64(), test_block_samples_spelling_matches_block_frames() (+15 more)
+
+### Community 48 - "Mono Decoder"
+Cohesion: 0.09
+Nodes (11): _glorot_dense(), _MLP, _modified_sigmoid(), MonoDecoder, _stack_voice_features(), test_mono_decoder_joint_head_couples_amp_and_noise(), test_mono_decoder_post_mlp_takes_residual_skip(), test_mono_decoder_returns_raw_logits() (+3 more)
+
+### Community 49 - "Config Sensor v6 (Legacy)"
 Cohesion: 0.06
 Nodes (32): data, chunk_s, root, train_curves, train_sounds, val_curves, val_sounds, model (+24 more)
 
-### Community 21 - "audit_onset_alignment.py"
-Cohesion: 0.09
-Nodes (13): analyze_file(), compute_statistics(), detect_audio_onset(), get_touch_onsets(), main(), make_decision(), OnsetMatch, SoundStats (+5 more)
+### Community 50 - "Config Sensor v6"
+Cohesion: 0.06
+Nodes (32): data, chunk_s, root, train_curves, train_sounds, val_curves, val_sounds, model (+24 more)
 
-### Community 22 - "json"
-Cohesion: 0.09
-Nodes (5): f0_median(), main(), snap(), extract_touch_onsets(), main()
+### Community 51 - "Harmonic Swarm Train Config"
+Cohesion: 0.06
+Nodes (32): ckpt_every, data_root, delays, continuous, touch, grad_clip, loss, spectral (+24 more)
 
-### Community 23 - "train"
-Cohesion: 0.07
-Nodes (29): data, chunk_s, root, train_curves, train_sounds, val_curves, val_sounds, loss (+21 more)
+### Community 52 - "ForestPad Crash Experiment"
+Cohesion: 0.08
+Nodes (12): capture(), main(), socket_filter(), CrashTestResult, find_sc_binaries(), main(), run_crash_test(), run_cycle() (+4 more)
 
-### Community 24 - "model"
+### Community 53 - "Harmonic Swarm Config"
+Cohesion: 0.06
+Nodes (32): ckpt_every, data_root, delays, continuous, touch, grad_clip, loss, spectral (+24 more)
+
+### Community 54 - "Moss and Mist Config"
+Cohesion: 0.06
+Nodes (31): ckpt_every, data_root, delays, continuous, touch, grad_clip, loss, spectral (+23 more)
+
+### Community 55 - "Whispering Canopy Config"
+Cohesion: 0.06
+Nodes (31): ckpt_every, data_root, delays, continuous, touch, grad_clip, loss, spectral (+23 more)
+
+### Community 56 - "Harness Runner Recovery"
+Cohesion: 0.12
+Nodes (16): allocate_port(), build_env(), _capture_scsynth_identity(), compile_probe(), _exact_udp(), execute(), _execute(), _fd_exited() (+8 more)
+
+### Community 57 - "Raw Audio Dataset"
+Cohesion: 0.11
+Nodes (10): Dataset, _file_duration(), _load_bp_cache_cached(), _load_cached(), _load_resample(), _random_window_with_start(), RawAudioDataset, test_getitem_shape() (+2 more)
+
+### Community 58 - "Config Sensor (Legacy)"
 Cohesion: 0.07
 Nodes (29): data, chunk_s, root, train_curves, train_sounds, val_curves, val_sounds, model (+21 more)
 
-### Community 25 - "preprocess"
+### Community 59 - "Paired v1 Config"
+Cohesion: 0.07
+Nodes (29): data, chunk_s, root, train_curves, train_sounds, val_curves, val_sounds, loss (+21 more)
+
+### Community 60 - "Config Sensor"
+Cohesion: 0.07
+Nodes (29): data, chunk_s, root, train_curves, train_sounds, val_curves, val_sounds, model (+21 more)
+
+### Community 61 - "PolyDDSP Multivoice Model"
+Cohesion: 0.10
+Nodes (9): FlooredMultiScaleSpectral, forest_ratio_table(), phase_accumulate(), sc_curve(), stem_losses(), three_stem_loss(), touch_envelope(), TestLoss (+1 more)
+
+### Community 63 - "Base Config (Legacy)"
 Cohesion: 0.07
 Nodes (27): data, data_location, extension, model, block_size, hidden_size, n_bands, n_harmonic (+19 more)
 
-### Community 26 - "V6 Ablation Final Report"
+### Community 64 - "Base Config"
 Cohesion: 0.07
-Nodes (27): Analysis, Attack Loss, Audio Validity, Combined Losses, Dataset, Evaluation Metrics (20 held-out samples), Executive Summary, Experimental Setup (+19 more)
+Nodes (27): data, data_location, extension, model, block_size, hidden_size, n_bands, n_harmonic (+19 more)
 
-### Community 27 - ".step"
-Cohesion: 0.10
-Nodes (7): _iter_osc_messages(), load_sensor_ddsp(), main(), osc_loop(), _parse_osc_message(), PartitionedReverb, StreamingSensorDDSP
+### Community 66 - "ForestPad Config"
+Cohesion: 0.07
+Nodes (27): ckpt_every, data_root, grad_clip, loss, spectral, lr, model, frame_hop (+19 more)
 
-### Community 28 - "AlignedChunkDatasetV5"
-Cohesion: 0.20
-Nodes (14): AlignedChunkDatasetV5, test_align_false_is_unshifted(), test_chunks_no_padding_and_epoch_len_consistent(), test_default_v6_no_shift_no_trim(), test_epoch_len_matches_deterministic_chunk_count(), test_old_provenance_no_offset_unchanged(), test_old_real_dataset_align_true_equals_false(), test_real_v6_smoke() (+6 more)
+### Community 67 - "PolyDDSP Streaming Export"
+Cohesion: 0.12
+Nodes (8): _angular_cumsum(), _DecoderParts, _exp_sigmoid(), _modified_sigmoid(), NNTildeStream, _stream_decode(), _stream_synthesise(), _upsample_with_windows()
 
-### Community 29 - "Headless Dataset Recording"
-Cohesion: 0.08
-Nodes (24): Alternative: SuperCollider IDE, Configuration, Duration, Files, Files are silent, Headless Dataset Recording, How It Works, "late" messages (+16 more)
+### Community 68 - "Basic Pitch Preprocessing"
+Cohesion: 0.15
+Nodes (14): bp_cache_suffix(), cache_path_for(), load_resample(), main(), precompute_one_bp(), resolve_pitch_cache(), test_dataset_pads_when_file_shorter_than_window(), test_dataset_raises_clearly_when_bp_cache_missing() (+6 more)
 
-### Community 30 - "TestSyntheticDataPipeline"
+### Community 69 - "Touch Onset Lag Analysis"
+Cohesion: 0.11
+Nodes (12): analyse(), centre_ms(), clean(), envelope_db(), hp_filter(), main(), measure_onset(), stats() (+4 more)
+
+### Community 70 - "Multivoice Training Script"
+Cohesion: 0.12
+Nodes (15): rising_edges(), build_model(), _db(), evaluate(), _first_above(), load_config(), loudness_db(), main() (+7 more)
+
+### Community 71 - "Task 2 Integration Tests"
 Cohesion: 0.11
 Nodes (3): create_synthetic_paired_take(), TestSyntheticDataPipeline, write_pcm16_wav()
 
-### Community 31 - "V6 Ablation Brief for Claude Code Review"
-Cohesion: 0.09
-Nodes (21): Historical project material, Constraints, Context, Dataset Change (V4c → V6), Executive Summary, Files Available (If You Have Access), Loss Functions, Model Architecture (+13 more)
+### Community 72 - "Multiscale Spectral Loss"
+Cohesion: 0.13
+Nodes (6): MultiScaleSpectral, mss_l1(), test_loss_is_positive_when_only_log_term_differs(), test_loss_is_zero_for_identical_inputs(), test_identical_audio_zero(), test_per_example_shape()
 
-### Community 32 - "V6 Attack Ablation Report"
-Cohesion: 0.09
-Nodes (22): Ablation Analysis, Audio Validity, Comparison Table (20 held-out samples, curves 017-020), Comparison: V4c → V6 Baseline → V6 + Attack, Evaluation Results, Executive Summary, Files Produced, Future Experiments (+14 more)
+### Community 73 - "Stage B Evaluation Metrics"
+Cohesion: 0.12
+Nodes (12): build_synthetic_reverb(), compute_hf_ratio(), compute_metrics_with_same_len(), compute_mod_depth(), compute_multiscale_loss(), compute_rms_envelope(), compute_spectral_centroid_envelope(), compute_sustained_touch_corr() (+4 more)
 
-### Community 33 - "V9 f0 Freeze Postmortem"
+### Community 74 - "Sentire Envelope Mapping"
 Cohesion: 0.09
-Nodes (22): 1. Coupled Outputs Are Dangerous, 2. Metrics Don't Capture Everything, 3. The Real Problem: Note Input Scale, Appendix: Commands, Evaluate, Executive Summary, Files Changed, Git History (+14 more)
+Nodes (6): sentire_envelope(), SentireEnvelope, TestData, TestEnvelopeMapping, TestEvaluation, TestHistoryState
 
-### Community 34 - "numpy"
+### Community 75 - "V6 Ablation Brief"
+Cohesion: 0.08
+Nodes (23): archive README, Historical project material, V6 ablation brief for Claude, Constraints, Context, Dataset Change (V4c → V6), Executive Summary, Files Available (If You Have Access) (+15 more)
+
+### Community 76 - "V7 Dataset Validation Tests"
+Cohesion: 0.20
+Nodes (14): _make_13ch_signal(), _populate_full_dataset(), test_manifest_validation_rejects_adversarial_splits_before_open(), test_near_threshold_band_never_passes(), test_no_clobber_and_partial_write_failure(), test_nonfinite_format_rate_channel_length_and_alignment_failures(), test_source_mutation_during_read_fails_closed(), test_streaming_matches_independent_float64_calculation() (+6 more)
+
+### Community 77 - "Loudness Extraction"
+Cohesion: 0.13
+Nodes (8): _a_weighting_db(), LoudnessExtractor, test_loudness_default_n_fft_is_512(), test_loudness_dynamic_range(), test_loudness_n_fft_changes_output(), test_loudness_static_scale_silence(), test_loudness_normalisation_applies_static_scale(), test_loudness_shape_and_finite()
+
+### Community 78 - "JACK Observer"
+Cohesion: 0.13
+Nodes (3): JackObserver, _NativeShutdownLatch, _serialized()
+
+### Community 79 - "PolyDDSP Model"
+Cohesion: 0.15
+Nodes (7): PolyDDSP, _cfg(), test_end_to_end_shape_and_finite(), test_gradient_flows_through_trainable_params(), test_polyddsp_accepts_pitch_velocity_kwargs_for_cached_bp(), test_solo_pitch_is_continuous(), test_solo_violin_config()
+
+### Community 80 - "Sensor DDSP Smoke Tests"
+Cohesion: 0.12
+Nodes (9): main(), test_dataset_alignment(), test_forward_pass(), test_git_untouched(), test_gradients(), test_optimiser_step(), test_provenance_guard(), test_sound_id_effect() (+1 more)
+
+### Community 81 - "PolyDDSP Training"
+Cohesion: 0.15
+Nodes (8): _evaluate_cheap(), _evaluate_full(), _infinite(), main(), _make_loader(), set_seed(), _unwrap(), WandbLogger
+
+### Community 82 - "Onset Rebuild Report"
+Cohesion: 0.09
+Nodes (21): 1. `config_sensor_v6_onsetw.yaml`, 1. `rebuild_onsets_from_audio.py`, 2. `bakeoff_notes_v5_audio.json`, 2. `engine_ddsp/sensor_data_v5.py`, 3. `audit_audio_onsets.py`, 3. `train_sensor_ddsp_v5.py`, Alignment Verification, Audio-derived Onsets Statistics (+13 more)
+
+### Community 83 - "Basic Pitch Windowed Tests"
+Cohesion: 0.14
+Nodes (10): load_basic_pitch(), _expected_frames(), test_forward_windowed_handles_audio_shorter_than_one_window(), test_forward_windowed_handles_mid_band_audio_lengths(), test_forward_windowed_handles_multi_window_audio(), test_forward_windowed_returns_2d_tensors_per_key(), test_forward_windowed_single_window_produces_correct_frame_count(), _sine_22k() (+2 more)
+
+### Community 84 - "Dynamics Analysis Visualization"
+Cohesion: 0.14
+Nodes (7): compute_envelope(), load_sensor(), main(), bin_minmax(), main(), plot_curve(), sha256_file()
+
+### Community 85 - "Audio Onset Audit"
+Cohesion: 0.12
+Nodes (7): compute_spectral_flux(), get_sensor_onsets(), load_audio_onsets(), main(), SoundStats, TestResult, TestResult
+
+### Community 86 - "Synthetic Trajectory Tests"
+Cohesion: 0.26
+Nodes (13): validate_synthetic(), controls(), test_alias_is_not_a_distinct_sensor(), test_cannot_sum_two_short_holds(), test_exact_hold_spans_both_array_boundaries(), test_incompatible_shape(), test_mapped_proximity_required_even_on_short_touch_and_edges(), test_missing_sensor_no_fallback_to_proximity() (+5 more)
+
+### Community 87 - "Run Monitor"
+Cohesion: 0.22
+Nodes (4): _leader_stat(), _Monitor, _process_identity(), _session_members()
+
+### Community 88 - "Filtered Noise Synth"
+Cohesion: 0.15
+Nodes (8): _apply_hann_window_to_ir(), exp_sigmoid(), FilteredNoise, _next_pow2(), test_noise_energy_peak_aligned_with_band_impulse(), test_filtered_noise_window_zero_uses_ir_size(), test_noise_amplitude_bounded(), test_noise_shape_and_finite()
+
+### Community 89 - "Real-time Sensor Server"
+Cohesion: 0.15
+Nodes (4): load_sensor_ddsp(), main(), PartitionedReverb, StreamingSensorDDSP
+
+### Community 90 - "Evaluation Metrics Pipeline"
+Cohesion: 0.13
+Nodes (5): _all_metrics(), _generate(), main(), save_per_example_parquet(), test_save_per_example_parquet_roundtrip()
+
+### Community 92 - "ForestPad Crash Cycle Tests"
+Cohesion: 0.12
+Nodes (4): build_cycle_sclang_script(), check_nn_ar_installed(), _sc_escape(), TestForestPadCrash
+
+### Community 93 - "V7 Take Loader"
 Cohesion: 0.19
-Nodes (14): estimate_f0(), find_attack(), lp_logenergy(), main(), scale_freqs(), attack(), compare(), dyn() (+6 more)
+Nodes (8): assert_no_heldout(), list_takes(), load_take(), make_sound(), train_takes(), config(), TestData, write_take()
 
-### Community 35 - "Generic Multi-Control DDSP"
-Cohesion: 0.09
-Nodes (22): 1. Prepare Paired-Take Data, 2. Configure Training, 3. Train, 4. Monitor, Architecture, "Channel count mismatch" error, CLI Options, Configuration Reference (+14 more)
+### Community 94 - "Phase Accumulator"
+Cohesion: 0.12
+Nodes (8): angular_cumsum(), _upsample_linear(), test_additive_block_render_matches_whole_file(), test_additive_final_phase_matches_analytical(), test_angular_cumsum_is_split_invariant(), test_angular_cumsum_matches_plain_cumsum_mod_2pi(), test_constant_f0_phase_matches_analytical(), test_synthesised_sine_pure_tone_spectrum()
 
-### Community 37 - "Full report: touch-event audit, v6 re-record, v9 trainer and first v9 run"
-Cohesion: 0.10
-Nodes (18): 1. Goal, 2. Audit of the existing (v8) dataset (`docs/TOUCH_DATASET_AUDIT.md`), 3. TouchSync test (`docs/TOUCH_SYNC_RESULTS.md`), 4. v6 dataset (`docs/V6_DATASET.md`), 5. v9 trainer changes (`docs/V9_TRAINER.md`), 6. First v9 run (2000 steps, batch 8, from scratch, 13 min, `runs/bakeoff_ddsp_poc/v9_scratch/`), 7. Open findings and candidate causes (nothing applied), 7b. Root-cause analysis (Opus, read-only, scratch scripts in `scratchpad/opus_rca/`) (+10 more)
+### Community 95 - "Sensor Data v6 Tests"
+Cohesion: 0.24
+Nodes (12): test_align_false_is_unshifted(), test_chunks_no_padding_and_epoch_len_consistent(), test_default_v6_no_shift_no_trim(), test_epoch_len_matches_deterministic_chunk_count(), test_old_provenance_no_offset_unchanged(), test_real_v6_smoke(), test_shift_direction_and_trim(), test_v6_missing_offset_loads_unshifted() (+4 more)
 
-### Community 38 - "V9 Stage B Results — NO-GO Decision"
-Cohesion: 0.10
-Nodes (19): 1. Overfit ≠ Generalization, 2. Peak_ms=40 Insufficient, 3. w_rms=10 May Be Too High, 4. No Per-Sound Adaptation, Decision Record, Executive Summary, Full Results Comparison, Git Status (+11 more)
+### Community 96 - "V9 Quad5 Port Tests"
+Cohesion: 0.16
+Nodes (6): make_model(), window_amp(), format_cell(), mean_sem(), test_format_cell_uses_three_decimals(), test_mean_sem_matches_numpy()
 
-### Community 39 - "4. Frame-Sampling Convention, ZOH State, Ordering, and Gaps"
+### Community 97 - "Real-time Sensor Server Copy"
+Cohesion: 0.16
+Nodes (4): load_sensor_ddsp(), main(), PartitionedReverb, StreamingSensorDDSP
+
+### Community 98 - "JACK Observer Native"
+Cohesion: 0.13
+Nodes (4): dump(), link_info(), main(), opened()
+
+### Community 99 - "Signal Alignment"
+Cohesion: 0.20
+Nodes (13): Alignment, estimate_lag(), _mono(), _unit(), scalar_score(), test_bad_input(), test_bad_options(), test_delay() (+5 more)
+
+### Community 100 - "Synthetic Event Validation"
+Cohesion: 0.25
+Nodes (11): Event, InvalidBatch, validate_events(), malformed(), row(), test_generated_sequences_and_late_failure(), test_invalid_row_aborts_valid_prefix_and_suffix(), test_mapping_must_be_permutation() (+3 more)
+
+### Community 101 - "Fixed-Chunk Training Utilities"
 Cohesion: 0.11
-Nodes (18): 1. Purpose and Design Principles, 2.1 Top-Level Fields, 2.2 Channels, 2.3 Control CSV Formats, 2. Manifest Schema (`paired_take_v1`), 3.1 `shared_clock`, 3.2 `independent_clocks`, 3. Clock Relationship (`clock`) (+10 more)
+Nodes (7): compute_env_db(), evaluate_model(), find_good_chunk(), FixedChunkDataset, main(), onsets_from_touch(), prepare_batch()
 
-### Community 40 - "model"
+### Community 102 - "Legacy Onset Alignment Audit"
+Cohesion: 0.17
+Nodes (8): analyze_file(), compute_statistics(), detect_audio_onset(), get_touch_onsets(), main(), make_decision(), OnsetMatch, SoundStats
+
+### Community 103 - "Aligned Chunk Dataset V5"
+Cohesion: 0.14
+Nodes (4): AlignedChunkDatasetV5, _notes(), _set_notes_path(), test_old_real_dataset_align_true_equals_false()
+
+### Community 104 - "Model Hyperparameter Config"
 Cohesion: 0.11
 Nodes (18): model, attack_lag_s, block_size, f0_base_hz_override, hidden_size, lfo_depth_add_base, lfo_depth_mul_base, lfo_rate_base (+10 more)
 
-### Community 41 - "Collab Pipeline Release — Generic Multi-Control DDSP"
+### Community 105 - "Onset Alignment Audit"
+Cohesion: 0.17
+Nodes (8): analyze_file(), compute_statistics(), detect_audio_onset(), get_touch_onsets(), main(), make_decision(), OnsetMatch, SoundStats
+
+### Community 106 - "Model Hyperparameter Config"
 Cohesion: 0.11
-Nodes (17): 1. Prepare Your Data, 2. Write Manifest, 3. Validate & Align, 4. Train Model, 5. Monitor Training, Architecture, Changelog, Citation (+9 more)
+Nodes (18): model, attack_lag_s, block_size, f0_base_hz_override, hidden_size, lfo_depth_add_base, lfo_depth_mul_base, lfo_rate_base (+10 more)
 
-### Community 42 - "V9 Attack-Lag Fix: Results"
+### Community 107 - "Soak Crash Test Cycles"
+Cohesion: 0.16
+Nodes (3): CycleResult, main(), SoakCrashTest
+
+### Community 108 - "Sensor Data V6 Tests"
+Cohesion: 0.26
+Nodes (12): test_align_false_is_unshifted(), test_chunks_no_padding_and_epoch_len_consistent(), test_default_v6_no_shift_no_trim(), test_epoch_len_matches_deterministic_chunk_count(), test_old_provenance_no_offset_unchanged(), test_real_v6_smoke(), test_shift_direction_and_trim(), test_v6_missing_offset_loads_unshifted() (+4 more)
+
+### Community 109 - "CLAP Audio Metrics"
+Cohesion: 0.20
+Nodes (8): clap_cos(), _clap_embed(), clap_fd(), _get_embedder(), _make_metric(), _noise_batch(), test_clap_cos_identical_audio_is_one(), test_identical_distribution_near_zero()
+
+### Community 110 - "Maestro Dataset Config"
 Cohesion: 0.12
-Nodes (16): Caveats, Change, Corrections to how the results above should be read, Draft plan for the next run (not approved), Dynamics, Follow-up findings and draft plan (added 2026-11-26), Listening, Listening feedback: priorities for the next run (added 2026-11-26) (+8 more)
+Nodes (15): file_glob, root, experiment, dataset, metrics, model, name, clap_prompt (+7 more)
 
-### Community 43 - "V9 Stage B Failure: Data Distribution Shift"
-Cohesion: 0.12
-Nodes (15): 1. Attack Energy vs Sustain, 2. Training Signal Imbalance, 3. Explains Stage B Results, Critical Finding, Files, Option 1: Rebalance Train/Val Split (RECOMMENDED), Option 2: Train on Short-Touch Only, Option 3: Touch-Conditioned Model (+7 more)
-
-### Community 44 - "model"
+### Community 111 - "Model Hyperparameter Config"
 Cohesion: 0.13
 Nodes (15): model, attack_lag_s, block_size, f0_base_hz_override, hidden_size, lfo_depth_add_base, lfo_depth_mul_base, lfo_rate_base (+7 more)
 
-### Community 45 - "model"
+### Community 112 - "Model Hyperparameter Config"
 Cohesion: 0.13
 Nodes (15): model, attack_lag_s, block_size, f0_base_hz_override, hidden_size, lfo_depth_add_base, lfo_depth_mul_base, lfo_rate_base (+7 more)
 
-### Community 46 - "model"
+### Community 113 - "Model Hyperparameter Config"
 Cohesion: 0.13
 Nodes (15): model, attack_lag_s, block_size, f0_base_hz_override, hidden_size, lfo_depth_add_base, lfo_depth_mul_base, lfo_rate_base (+7 more)
 
-### Community 47 - "model"
+### Community 114 - "Model Hyperparameter Config"
 Cohesion: 0.13
 Nodes (15): model, attack_lag_s, block_size, f0_base_hz_override, hidden_size, lfo_depth_add_base, lfo_depth_mul_base, lfo_rate_base (+7 more)
 
-### Community 49 - "analyze_v6_lag.py"
+### Community 115 - "Model Hyperparameter Config"
+Cohesion: 0.13
+Nodes (15): model, attack_lag_s, block_size, f0_base_hz_override, hidden_size, lfo_depth_add_base, lfo_depth_mul_base, lfo_rate_base (+7 more)
+
+### Community 116 - "Model Hyperparameter Config"
+Cohesion: 0.13
+Nodes (15): model, attack_lag_s, block_size, f0_base_hz_override, hidden_size, lfo_depth_add_base, lfo_depth_mul_base, lfo_rate_base (+7 more)
+
+### Community 117 - "Model Hyperparameter Config"
+Cohesion: 0.13
+Nodes (15): model, attack_lag_s, block_size, f0_base_hz_override, hidden_size, lfo_depth_add_base, lfo_depth_mul_base, lfo_rate_base (+7 more)
+
+### Community 118 - "Model Hyperparameter Config"
+Cohesion: 0.13
+Nodes (15): model, attack_lag_s, block_size, f0_base_hz_override, hidden_size, lfo_depth_add_base, lfo_depth_mul_base, lfo_rate_base (+7 more)
+
+### Community 119 - "Moss Ablation Tests"
+Cohesion: 0.28
+Nodes (9): controls(), model(), test_baseline_actual_implementation(), test_controls_bounds(), test_each_factor_isolated(), test_factorial_touch_and_flutter_oracle_isolation(), test_guards(), test_script_save_reload() (+1 more)
+
+### Community 120 - "Sensor Sonification Plan"
+Cohesion: 0.13
+Nodes (15): Data Augmentation Strategies, Dataset Recording Script, Executive Summary, Files and Directories, Logseq Links, Multi-sound replay and sound-ID conditioning, Musical Qualities, Notes (+7 more)
+
+### Community 122 - "GuitarSet Dataset Config"
+Cohesion: 0.13
+Nodes (14): file_glob, root, experiment, dataset, metrics, model, name, clap_prompt (+6 more)
+
+### Community 123 - "Model Evaluation Utilities"
+Cohesion: 0.13
+Nodes (5): evaluate_model(), find_good_chunk(), FixedChunkDataset, main(), prepare_batch()
+
+### Community 124 - "V6 Onset Lag Analysis"
 Cohesion: 0.22
 Nodes (8): analyse(), centre_ms(), clean(), envelope_db(), hp_filter(), main(), measure_onset(), stats()
 
-### Community 50 - "V9 Data Fix Report"
+### Community 125 - "GitHub Issues Update Summary"
 Cohesion: 0.14
-Nodes (13): 1-Batch Forward Pass, 1. Exclude 04_modularPercussions, 2. Stratified Split by Touch Time, 3. Code Updates, Changes Made, Consistency Checks, Delegation Log, Git Summary (+5 more)
+Nodes (13): Files Updated (Local Codebase), GitHub Issues That Need Manual Update, GitHub Issues Update Summary, Instructions to Update GitHub Issues, Issue #1: Prototype bake-off: DDSP vs RAVE, Issue #4: Record replay dataset with sync check, Issue #5: Update preprocess.py: stats, trajectory split, held-out sounds, Option 1: Manual Update (Recommended) (+5 more)
 
-### Community 51 - "Project Timeline - Interactive DDSP"
+### Community 126 - "GitHub Projects Gantt Guide"
 Cohesion: 0.14
-Nodes (13): Critical Path, Dependencies, Executive Summary, Gantt Chart (Text-based), Notes, Phase M0: Decision and Setup, Phase M1: Data Pipeline, Phase M2: Model (+5 more)
+Nodes (13): Alternative: Use the Project Board + Timeline, Current Status, GitHub Projects - How to Set Up a Gantt Chart, How to Create a Project with Timeline/Gantt View, Links, Next Steps, Overview, Recommended Project Structure (+5 more)
 
-### Community 52 - "train"
+### Community 127 - "Soak Test Runner"
 Cohesion: 0.15
-Nodes (13): train, batch, decay_over, eval_curves, eval_every, lr_start, lr_stop, overlap (+5 more)
+Nodes (3): main(), save_results(), SoakTestResult
 
-### Community 53 - "train"
-Cohesion: 0.15
-Nodes (13): train, batch, decay_over, eval_curves, eval_every, lr_start, lr_stop, overlap (+5 more)
+### Community 128 - "Additive Synth Parity"
+Cohesion: 0.18
+Nodes (4): AdditiveSynth, ZEncoder, test_additive_normalises_and_masks_above_nyquist(), test_additive_silence_when_pitch_zero()
 
-### Community 54 - "train"
-Cohesion: 0.15
-Nodes (13): train, batch, decay_over, eval_curves, eval_every, lr_start, lr_stop, overlap (+5 more)
+### Community 129 - "Basic Pitch Sine Resynthesis"
+Cohesion: 0.25
+Nodes (6): diagnostics(), main(), piano_roll_png(), _run_via_dataset(), synth_sines(), _upsample_linear()
 
-### Community 55 - "Dataset v6: Channel Structure & Usage"
-Cohesion: 0.15
-Nodes (12): Channels 0-3 (Master + Touch Layer Audio), Dataset v6: Channel Structure & Usage, Excluding 04_modularPercussions, Loss Computation, Model Inputs, Model Output, Original 7-Channel Recording Structure, Potential Future Uses (+4 more)
-
-### Community 56 - "GitHub Issues Update Summary"
-Cohesion: 0.15
-Nodes (12): Files Updated (Local Codebase), GitHub Issues That Need Manual Update, GitHub Issues Update Summary, Instructions to Update GitHub Issues, Issue #1: Prototype bake-off: DDSP vs RAVE, Issue #4: Record replay dataset with sync check, Issue #5: Update preprocess.py: stats, trajectory split, held-out sounds, Option 1: Manual Update (Recommended) (+4 more)
-
-### Community 57 - "GitHub Projects - How to Set Up a Gantt Chart"
-Cohesion: 0.15
-Nodes (12): Alternative: Use the Project Board + Timeline, Current Status, GitHub Projects - How to Set Up a Gantt Chart, How to Create a Project with Timeline/Gantt View, Links, Next Steps, Overview, Recommended Project Structure (+4 more)
-
-### Community 58 - "proximity_viz.py"
-Cohesion: 0.19
-Nodes (3): compute_envelope(), load_sensor(), main()
-
-### Community 59 - "rebuild_onsets_from_audio.py"
-Cohesion: 0.21
-Nodes (4): compute_spectral_flux(), detect_audio_onsets_from_flux(), main(), onsets_to_frame_list()
-
-### Community 60 - "main"
+### Community 131 - "Fixed Chunk Dataset"
 Cohesion: 0.15
 Nodes (4): find_good_chunk(), FixedChunkDataset, main(), prepare_batch()
 
-### Community 61 - "train"
+### Community 132 - "Training Schedule Config"
+Cohesion: 0.15
+Nodes (13): train, batch, decay_over, eval_curves, eval_every, lr_start, lr_stop, overlap (+5 more)
+
+### Community 133 - "Training Schedule Config"
+Cohesion: 0.15
+Nodes (13): train, batch, decay_over, eval_curves, eval_every, lr_start, lr_stop, overlap (+5 more)
+
+### Community 134 - "Training Schedule Config"
+Cohesion: 0.15
+Nodes (13): train, batch, decay_over, eval_curves, eval_every, lr_start, lr_stop, overlap (+5 more)
+
+### Community 135 - "Training Schedule Config"
+Cohesion: 0.15
+Nodes (13): train, batch, decay_over, eval_curves, eval_every, lr_start, lr_stop, overlap (+5 more)
+
+### Community 136 - "Training Schedule Config"
+Cohesion: 0.15
+Nodes (13): train, batch, decay_over, eval_curves, eval_every, lr_start, lr_stop, overlap (+5 more)
+
+### Community 137 - "Training Schedule Config"
+Cohesion: 0.15
+Nodes (13): train, batch, decay_over, eval_curves, eval_every, lr_start, lr_stop, overlap (+5 more)
+
+### Community 138 - "Project Timeline Phases"
+Cohesion: 0.15
+Nodes (13): Critical Path, Dependencies, Executive Summary, Gantt Chart (Text-based), Notes, Phase M0: Decision and Setup, Phase M1: Data Pipeline, Phase M2: Model (+5 more)
+
+### Community 139 - "Cycle Result Logging Tests"
+Cohesion: 0.18
+Nodes (3): CycleResult, log_result(), TestIntegration
+
+### Community 140 - "Multipitch MSE Metric"
+Cohesion: 0.26
+Nodes (5): _bp(), _bp_post(), multipitch_mse(), test_identical_audio_zero_mse(), test_per_example_shape()
+
+### Community 141 - "Learnable Reverb Module"
+Cohesion: 0.19
+Nodes (3): Reverb, test_reverb_first_sample_masked(), test_reverb_shape_and_finite()
+
+### Community 142 - "Training Schedule Config"
 Cohesion: 0.17
 Nodes (12): train, batch, decay_over, eval_curves, eval_every, lr_start, lr_stop, overlap (+4 more)
 
-### Community 62 - "train"
+### Community 143 - "Training Schedule Config"
 Cohesion: 0.17
 Nodes (12): train, batch, decay_over, eval_curves, eval_every, lr_start, lr_stop, overlap (+4 more)
 
-### Community 64 - "confirm_attack_ab.py"
+### Community 144 - "Training Schedule Config"
+Cohesion: 0.17
+Nodes (12): train, batch, decay_over, eval_curves, eval_every, lr_start, lr_stop, overlap (+4 more)
+
+### Community 145 - "Training Schedule Config"
+Cohesion: 0.17
+Nodes (12): train, batch, decay_over, eval_curves, eval_every, lr_start, lr_stop, overlap (+4 more)
+
+### Community 147 - "Process Termination Safety"
+Cohesion: 0.21
+Nodes (6): _IdentityChanged, _pidfd_for_identity(), _same_process(), _signal_identity(), _terminate_owned_process(), _terminate_owned_scsynth()
+
+### Community 149 - "Capture Verification Checks"
+Cohesion: 0.25
+Nodes (3): analyze_capture(), _approved_calibration(), inspect_runtime_log()
+
+### Community 151 - "Checkpoint Resynthesis Rendering"
 Cohesion: 0.24
-Nodes (4): count_valid_onsets(), main(), select_balanced_batch(), compute_attack_metrics()
+Nodes (3): load_run(), pitch_features(), render_file()
 
-### Community 65 - "V7 Plan — Onset-Weighted Multiscale Loss (v2, Mistral Models)"
-Cohesion: 0.18
-Nodes (10): 1. Onset Source (CORRECTED), 2. Audibility Finding (CORRECTED — Full Dataset), 3. V7 Solution (Implemented & Verified), 4. Execution Plan, 5. Training Commands, 6. Success Criteria, 7. Open Decisions, 8. Git State (+2 more)
+### Community 152 - "FAD Audio Metric"
+Cohesion: 0.25
+Nodes (4): fad(), _make_metric(), _noise_batch(), test_identical_distribution_low_fad()
 
-### Community 66 - "V9 Stage B Training Launch Report"
-Cohesion: 0.18
-Nodes (10): Background, Git Status, Monitoring, Next Steps, Seed 0 (COMPLETED), Seed 1 (IN PROGRESS), Stage B Configuration, Success Criteria for Stage B (+2 more)
-
-### Community 67 - "V9 Status and Next Steps"
-Cohesion: 0.18
-Nodes (10): 1. What we did, 2. Current state, 3.1 `attack_lag_s` is back at the old v8 value of 0.4 s (new finding, likely important), 3.2 The freeze postmortem's explanation is unproven, 3.3 Pitch, 3.4 Evaluation, 3. Problems in the current setup, 4. How to improve it (+2 more)
-
-### Community 68 - "prepare_aligned_data_v5.py"
-Cohesion: 0.29
-Nodes (4): align_sensor_to_audio(), compute_touch_time(), main(), read_proximity_curve()
-
-### Community 70 - "V9 Stage B — Required Fixes Summary"
+### Community 153 - "Test Audio Fixtures"
 Cohesion: 0.20
-Nodes (9): Files Changed, Git Status, Issue 1: Swarm Modulation Starts at Frame 1 ✓ FIXED, Issue 2: Compressed Dynamics ✓ TO BE FIXED, Issue 3: f0 Head Doesn't Use Note Input ✓ FIXED, Issues Identified, Next Steps, Re-training Plan (+1 more)
+Nodes (4): fake_features(), four_s_sine(), tiny_audio(), tmp_dataset()
 
-### Community 71 - "V9 onset lag measurement on Dataset v6"
-Cohesion: 0.20
-Nodes (9): A. Unshifted timeline (primary result), per sound, X = 12 dB, B. Touch-layer onset lag versus the brief's reference values, C. Threshold sensitivity (unshifted, audio target), Caveats, D. Aligned timeline (brief's shift), E. Recommendation, Headline, Method (+1 more)
-
-### Community 73 - "prepare_aligned_data.py"
-Cohesion: 0.31
-Nodes (4): align_sensor_to_audio(), compute_touch_time(), main(), read_proximity_curve()
-
-### Community 77 - "onset_weighting"
+### Community 156 - "V8 Onset Weighting Config"
 Cohesion: 0.22
 Nodes (8): model, onset_weighting, dilate_frames, dilate_ms, enabled, factor, touch_rate_hz, window_ms
 
-### Community 78 - "data"
+### Community 157 - "Dataset Data Config"
 Cohesion: 0.22
 Nodes (9): data, align_audio, chunk_s, notes_json, root, train_curves, train_sounds, val_curves (+1 more)
 
-### Community 79 - "data"
+### Community 158 - "Dataset Data Config"
 Cohesion: 0.22
 Nodes (9): data, align_audio, chunk_s, notes_json, root, train_curves, train_sounds, val_curves (+1 more)
 
-### Community 80 - "data"
+### Community 159 - "Dataset Data Config"
 Cohesion: 0.22
 Nodes (9): data, align_audio, chunk_s, notes_json, root, train_curves, train_sounds, val_curves (+1 more)
 
-### Community 81 - "data"
+### Community 160 - "Dataset Data Config"
 Cohesion: 0.22
 Nodes (9): data, align_audio, chunk_s, notes_json, root, train_curves, train_sounds, val_curves (+1 more)
 
-### Community 82 - "data"
+### Community 161 - "Dataset Data Config"
 Cohesion: 0.22
 Nodes (9): data, align_audio, chunk_s, notes_json, root, train_curves, train_sounds, val_curves (+1 more)
 
-### Community 83 - "Full Report — Touch-Event Restoration in Sensor DDSP (V6 → V8c)"
+### Community 162 - "V8 Onset Weighting Config"
 Cohesion: 0.22
-Nodes (8): 1. Goal, 2. What was done (chronological), 3. Achieved ✅, 4. Not achieved ❌, 5. My review (project leader), 6. Opus review (results gate, session ses_dfc3788b6ffexm6MpW8nvNphHV), 7. Artifacts, Full Report — Touch-Event Restoration in Sensor DDSP (V6 → V8c)
+Nodes (8): model, onset_weighting, dilate_frames, dilate_ms, enabled, factor, touch_rate_hz, window_ms
 
-### Community 84 - "Track A v6 Addendum (2026-11-21)"
+### Community 163 - "Dataset Data Config"
 Cohesion: 0.22
-Nodes (8): Files, Gap Analysis, Git, Per-Sound Breakdown (v6), Recommendations, Results: v4c vs v6 (held-out, 20 files), Summary, Track A v6 Addendum (2026-11-21)
+Nodes (9): data, align_audio, chunk_s, notes_json, root, train_curves, train_sounds, val_curves (+1 more)
 
-### Community 85 - "Sensor Sonification Plan"
+### Community 164 - "Dataset Data Config"
 Cohesion: 0.22
-Nodes (8): Data Augmentation Strategies, Dataset Recording Script, Executive Summary, Files and Directories, Logseq Links, Sensor Signal and Touch, Sensor Sonification Plan, Version History
+Nodes (9): data, align_audio, chunk_s, notes_json, root, train_curves, train_sounds, val_curves (+1 more)
 
-### Community 86 - "loss_weights"
+### Community 165 - "Dataset Data Config"
+Cohesion: 0.22
+Nodes (9): data, align_audio, chunk_s, notes_json, root, train_curves, train_sounds, val_curves (+1 more)
+
+### Community 166 - "Dataset Data Config"
+Cohesion: 0.22
+Nodes (9): data, align_audio, chunk_s, notes_json, root, train_curves, train_sounds, val_curves (+1 more)
+
+### Community 167 - "Dataset Data Config"
+Cohesion: 0.22
+Nodes (9): data, align_audio, chunk_s, notes_json, root, train_curves, train_sounds, val_curves (+1 more)
+
+### Community 168 - "Engine DDSP README"
+Cohesion: 0.22
+Nodes (8): engine-ddsp, engine_ddsp/synth.py (adapted from acids-ircam ddsp_pytorch), How it works, If your real sound has structure this doesn't capture, Install, License note, Usage, Verify the firing-order formula
+
+### Community 169 - "V8c Unit Tests"
+Cohesion: 0.22
+Nodes (3): test_fast_curves_lagged(), test_loss_freq_norm(), test_vibrato_ramp()
+
+### Community 170 - "MFCC L1 Metric"
+Cohesion: 0.33
+Nodes (3): mfcc_l1(), test_identical_audio_zero(), test_per_example_shape()
+
+### Community 171 - "Rising Edge Detection"
+Cohesion: 0.28
+Nodes (3): recent_edges(), rising_edge_mask(), TestEdgesAndTimer
+
+### Community 172 - "Train Step Tests"
+Cohesion: 0.36
+Nodes (4): train_step(), test_train_step_handles_dict_batch(), test_train_step_runs_and_returns_finite_loss(), _tiny_model()
+
+### Community 173 - "V9 Loss Weights Config"
 Cohesion: 0.25
 Nodes (7): loss_weights, onset_rms_factor, w_attack, w_lin, w_mod_spec, w_multiscale, w_rms
 
-### Community 87 - "V8 Report"
+### Community 174 - "V9 Loss Weights Config"
 Cohesion: 0.25
-Nodes (7): Code Change, Notes, Run Directory, Training, Unit Check, V8 Report, Verdict
-
-### Community 88 - "Key Findings (so far)"
-Cohesion: 0.25
-Nodes (7): Attack Loss (w_attack=1.0), Combined (w_attack=1.0, w_mod_spec=1.0), Final Recommendation, Key Findings (so far), ModSpec Loss (w_mod_spec=1.0), Summary Table, V6 Ablation Final Report
-
-### Community 89 - "V7 Target Audibility Report — CORRECTED (Full Dataset)"
-Cohesion: 0.25
-Nodes (7): Audio clips, Decision, Interpretation, Onset alignment check, Quantitative Results (230 onsets, 100 files), Summary, V7 Target Audibility Report — CORRECTED (Full Dataset)
-
-### Community 90 - "V8c Brief for Opus — "no touch event in preds; staying-in-touch plays at touch time""
-Cohesion: 0.25
-Nodes (7): Demo clips (`listening_demo/01_canopy_*.wav`, 3 events, 3 s gaps), Measured target behavior (event-locked, 230 onsets, 0.98 crossings, v8 data), Model architecture facts (`engine_ddsp/sensor_ddsp.py`, branch orch/v8b-eval), Output format, Questions for Opus, User's domain description (ground truth), V8c Brief for Opus — "no touch event in preds; staying-in-touch plays at touch time"
-
-### Community 91 - "engine-ddsp"
-Cohesion: 0.25
-Nodes (7): engine-ddsp, How it works, If your real sound has structure this doesn't capture, Install, License note, Usage, Verify the firing-order formula
-
-### Community 94 - "onset_weighting"
-Cohesion: 0.29
-Nodes (7): onset_weighting, enabled, factor, peak_ms, pre_ms, touch_rate_hz, window_ms
-
-### Community 95 - "onset_weighting"
-Cohesion: 0.29
-Nodes (7): onset_weighting, enabled, factor, peak_ms, pre_ms, touch_rate_hz, window_ms
-
-### Community 96 - "loss_weights"
-Cohesion: 0.29
 Nodes (7): loss_weights, onset_rms_factor, w_attack, w_lin, w_mod_spec, w_multiscale, w_rms
 
-### Community 97 - "onset_weighting"
-Cohesion: 0.29
-Nodes (7): onset_weighting, enabled, factor, peak_ms, pre_ms, touch_rate_hz, window_ms
+### Community 175 - "V8 Run Report"
+Cohesion: 0.25
+Nodes (8): V8 report, Code Change, Notes, Run Directory, Training, Unit Check, V8 Report, Verdict
 
-### Community 98 - "loss_weights"
-Cohesion: 0.29
-Nodes (7): loss_weights, onset_rms_factor, w_attack, w_lin, w_mod_spec, w_multiscale, w_rms
+### Community 178 - "Loudness L1 Metric"
+Cohesion: 0.36
+Nodes (3): loudness_l1(), test_identical_audio_zero_l1(), test_returns_per_example_array()
 
-### Community 99 - "onset_weighting"
-Cohesion: 0.29
-Nodes (7): onset_weighting, enabled, factor, peak_ms, pre_ms, touch_rate_hz, window_ms
-
-### Community 100 - "loss_weights"
-Cohesion: 0.29
-Nodes (7): loss_weights, onset_rms_factor, w_attack, w_lin, w_mod_spec, w_multiscale, w_rms
-
-### Community 101 - "onset_weighting"
-Cohesion: 0.29
-Nodes (7): onset_weighting, enabled, factor, peak_ms, pre_ms, touch_rate_hz, window_ms
-
-### Community 102 - "Bake-off comparison: Track A (DDSP) vs Track B (RAVE) — sensor-driven synthesis on Sentire"
-Cohesion: 0.29
-Nodes (6): Bake-off comparison: Track A (DDSP) vs Track B (RAVE) — sensor-driven synthesis on Sentire, Conclusion, Shared protocol, Tier 1 — target fidelity (held-out means), Tier 2 — sensor dependence (the bake-off question), Tier 3 — practical
-
-### Community 103 - "V8 Conceptual Issue Brief — for Claude Opus 5.5 review"
-Cohesion: 0.29
-Nodes (6): Constraints, Leading hypothesis: touch_time threshold mismatch (0.3 vs 0.98), Measured facts, Proposed fix, Questions for Opus, V8 Conceptual Issue Brief — for Claude Opus 5.5 review
-
-### Community 104 - "V8c Results Brief — for Opus verification (project rule: results gate)"
-Cohesion: 0.29
-Nodes (6): Artifacts, Demo clips (listening_demo/, 3 events with 3 s gaps per sound), Eval metrics (held-out curves 017–020, 20 files, from raw metrics.json), Questions for Opus (verify against raw artifacts yourself), Runs completed (all fine-tuned from stageB_v8b, 3000 steps, batch 8, seed 0, lr 3e-4, fast_head @10x), V8c Results Brief — for Opus verification (project rule: results gate)
-
-### Community 105 - "make_onset_demo.py"
+### Community 180 - "Onset Demo Rendering"
 Cohesion: 0.38
 Nodes (3): ctor_kwargs(), main(), onset_frames_for()
 
-### Community 106 - "Phase 0: Prototype Bake-off (DDSP vs RAVE)"
+### Community 181 - "Onset Weighting Config"
+Cohesion: 0.29
+Nodes (7): onset_weighting, enabled, factor, peak_ms, pre_ms, touch_rate_hz, window_ms
+
+### Community 182 - "Onset Weighting Config"
+Cohesion: 0.29
+Nodes (7): onset_weighting, enabled, factor, peak_ms, pre_ms, touch_rate_hz, window_ms
+
+### Community 183 - "Loss Weights Config"
+Cohesion: 0.29
+Nodes (7): loss_weights, onset_rms_factor, w_attack, w_lin, w_mod_spec, w_multiscale, w_rms
+
+### Community 184 - "Onset Weighting Config"
+Cohesion: 0.29
+Nodes (7): onset_weighting, enabled, factor, peak_ms, pre_ms, touch_rate_hz, window_ms
+
+### Community 185 - "Loss Weights Config"
+Cohesion: 0.29
+Nodes (7): loss_weights, onset_rms_factor, w_attack, w_lin, w_mod_spec, w_multiscale, w_rms
+
+### Community 186 - "Onset Weighting Config"
+Cohesion: 0.29
+Nodes (7): onset_weighting, enabled, factor, peak_ms, pre_ms, touch_rate_hz, window_ms
+
+### Community 187 - "Loss Weights Config"
+Cohesion: 0.29
+Nodes (7): loss_weights, onset_rms_factor, w_attack, w_lin, w_mod_spec, w_multiscale, w_rms
+
+### Community 188 - "Onset Weighting Config"
+Cohesion: 0.29
+Nodes (7): onset_weighting, enabled, factor, peak_ms, pre_ms, touch_rate_hz, window_ms
+
+### Community 189 - "Onset Weighting Config"
+Cohesion: 0.29
+Nodes (7): onset_weighting, enabled, factor, peak_ms, pre_ms, touch_rate_hz, window_ms
+
+### Community 190 - "Onset Weighting Config"
+Cohesion: 0.29
+Nodes (7): onset_weighting, enabled, factor, peak_ms, pre_ms, touch_rate_hz, window_ms
+
+### Community 191 - "Loss Weights Config"
+Cohesion: 0.29
+Nodes (7): loss_weights, onset_rms_factor, w_attack, w_lin, w_mod_spec, w_multiscale, w_rms
+
+### Community 192 - "Onset Weighting Config"
+Cohesion: 0.29
+Nodes (7): onset_weighting, enabled, factor, peak_ms, pre_ms, touch_rate_hz, window_ms
+
+### Community 193 - "Loss Weights Config"
+Cohesion: 0.29
+Nodes (7): loss_weights, onset_rms_factor, w_attack, w_lin, w_mod_spec, w_multiscale, w_rms
+
+### Community 194 - "Onset Weighting Config"
+Cohesion: 0.29
+Nodes (7): onset_weighting, enabled, factor, peak_ms, pre_ms, touch_rate_hz, window_ms
+
+### Community 195 - "Loss Weights Config"
+Cohesion: 0.29
+Nodes (7): loss_weights, onset_rms_factor, w_attack, w_lin, w_mod_spec, w_multiscale, w_rms
+
+### Community 196 - "Onset Weighting Config"
+Cohesion: 0.29
+Nodes (7): onset_weighting, enabled, factor, peak_ms, pre_ms, touch_rate_hz, window_ms
+
+### Community 197 - "DDSP vs RAVE Bake-off"
 Cohesion: 0.29
 Nodes (7): Caveats, Comparison (about 1 h), Decision rule, Phase 0: Prototype Bake-off (DDSP vs RAVE), Shared test set (build once, use for both tracks), Track A: DDSP (about 4 h), Track B: RAVE (about 5 h)
 
-### Community 108 - "loss_weights"
+### Community 200 - "Project Agent Rules"
 Cohesion: 0.33
-Nodes (6): loss_weights, w_attack, w_mod_spec, w_multiscale, w_rms, w_shape
+Nodes (5): AGENTS.md — interactive_ddsp (project-local rules), Mandatory Opus review gate (project-specific rule, added 2026-11-22), Model selection rules, Model rules (see also LogSeq Rules___Model_Selection), Mandatory Opus review gate
 
-### Community 109 - "V7 Evaluation Report"
+### Community 201 - "OSC Message Parsing"
 Cohesion: 0.33
-Nodes (5): Aggregate metrics (mean over 20 files, curves 017–020), Onset-window RMS ratio (500 ms post / 500 ms pre, onsets from `bakeoff_notes_v7.json`), Reproduction, V7 Evaluation Report, Verdict
+Nodes (3): _iter_osc_messages(), osc_loop(), _parse_osc_message()
 
-### Community 110 - "RAVE arm decision rule (pre-written before mapper training)"
-Cohesion: 0.33
-Nodes (5): Decision rule, Gate results (pretrained .ts recon of held-out val curves 017-020, 20 files, Stage B metrics), RAVE arm decision rule (pre-written before mapper training), Shared ablation protocol (from Track A curve-018 diagnostic), Verdict
-
-### Community 111 - "Track B (RAVE) — Arm P results and bake-off position"
-Cohesion: 0.33
-Nodes (5): Arm P: sensor->latent mapper on frozen water_pondbrain (engine_rave/armP.py, 80k params), Bake-off conclusion (vs Track A DDSP), Gate (task 4, engine_rave/gate_pretrained.py, runs/rave_gate/gate_results.json), Track B (RAVE) — Arm P results and bake-off position, Verdict vs pre-written decision rule
-
-### Community 112 - "SuperCollider Debugging Notes"
-Cohesion: 0.33
-Nodes (5): Key Lesson: Command-Line sclang Execution, Key Lesson: Detecting Routine Completion, Key Lesson: Loading Scripts Programmatically, Routine States, SuperCollider Debugging Notes
-
-### Community 115 - "evaluate_model"
+### Community 202 - "Model Evaluation Metrics"
 Cohesion: 0.33
 Nodes (3): compute_env_db(), evaluate_model(), onsets_from_touch()
 
-### Community 116 - "Data Characteristics"
+### Community 203 - "Loss Weight Config"
+Cohesion: 0.33
+Nodes (6): loss_weights, w_attack, w_mod_spec, w_multiscale, w_rms, w_shape
+
+### Community 204 - "Loss Weight Settings"
+Cohesion: 0.33
+Nodes (6): loss_weights, w_attack, w_mod_spec, w_multiscale, w_rms, w_shape
+
+### Community 205 - "Phase 0 Bake-off Issues"
+Cohesion: 0.33
+Nodes (6): Issue update copy-paste text, Issue #1 Prototype bake-off DDSP vs RAVE, Issue #4 Record replay dataset with sync check, Issue #5 Update preprocess.py, Phase 0 bake-off DDSP vs RAVE, Derived touch_time input
+
+### Community 206 - "OSC Message Loop"
+Cohesion: 0.33
+Nodes (3): _iter_osc_messages(), osc_loop(), _parse_osc_message()
+
+### Community 208 - "Soak Test Results"
+Cohesion: 0.33
+Nodes (3): save_results(), convert(), SoakTestResult
+
+### Community 211 - "Dataset Requirements"
 Cohesion: 0.40
 Nodes (5): Data Characteristics, Dataset Requirements, Minimum Dataset Size, Must-Have Coverage, Preferred Characteristics
 
-### Community 117 - "Implementation Roadmap"
+### Community 212 - "Implementation Roadmap"
 Cohesion: 0.40
 Nodes (5): Implementation Roadmap, Phase 1: Flexible Input Architecture (1-2 days), Phase 2: Pluggable Synthesis Backends (2-3 days), Phase 3: Hybrid Learning + Hand-Designed Mapping (Ongoing), Phase 4: Real-Time OSC Integration (1 week)
 
-### Community 118 - "Multi-Sound Replay (Dataset Multiplication)"
+### Community 213 - "Multi-Sound Replay Design"
 Cohesion: 0.40
 Nodes (5): Multi-Sound Replay (Dataset Multiplication), Open questions, Required design changes, What it does not give, What it gives
 
-### Community 119 - "AGENTS.md — interactive_ddsp (project-local rules)"
-Cohesion: 0.50
-Nodes (3): AGENTS.md — interactive_ddsp (project-local rules), Mandatory Opus review gate (project-specific rule, added 2026-11-22), Model rules (see also LogSeq Rules___Model_Selection)
-
-### Community 120 - "config_sensor_v9_armE_shape.yaml"
+### Community 215 - "Legacy Config ArmE Shape"
 Cohesion: 0.50
 Nodes (3): output, root, run_name
 
-### Community 121 - "config_sensor_v9_stageB.yaml"
+### Community 216 - "Legacy Config StageB"
 Cohesion: 0.50
 Nodes (3): output, root, run_name
 
-### Community 122 - "config_sensor_v9_stageB_fix.yaml"
+### Community 217 - "Legacy Config StageB Fix"
 Cohesion: 0.50
 Nodes (3): output, root, run_name
 
-### Community 123 - "config_sensor_v9_stageB_fixed.yaml"
+### Community 218 - "Legacy Config StageB Fixed"
 Cohesion: 0.50
 Nodes (3): output, root, run_name
 
-### Community 125 - "V9 best listening set"
+### Community 219 - "Config ArmE Shape"
 Cohesion: 0.50
-Nodes (3): Files, Known defects to listen for, V9 best listening set
+Nodes (3): output, root, run_name
 
-### Community 126 - "Next Steps"
+### Community 220 - "Config StageB"
+Cohesion: 0.50
+Nodes (3): output, root, run_name
+
+### Community 221 - "Config StageB Fix"
+Cohesion: 0.50
+Nodes (3): output, root, run_name
+
+### Community 222 - "Config StageB Fixed"
+Cohesion: 0.50
+Nodes (3): output, root, run_name
+
+### Community 223 - "Near-Term Next Steps"
 Cohesion: 0.50
 Nodes (4): Immediate (Today), Next Steps, Next Week, This Week
 
-### Community 127 - "Training Curriculum"
+### Community 224 - "Training Curriculum"
 Cohesion: 0.50
 Nodes (4): Training Curriculum, Week 1-2: 100-200 segments, Week 3-4: 200-500 segments, Week 5+: 500-1000 segments
 
-### Community 131 - "Architecture Overview"
+### Community 225 - "Architecture Overview"
 Cohesion: 0.67
 Nodes (3): Architecture Overview, Current State (EngineDDSP), Target State (SensorSonify)
 
-### Community 132 - "Related Work"
+### Community 226 - "Related Work Survey"
 Cohesion: 0.67
 Nodes (3): Existing Implementations, Related Work, What's Missing
 
-### Community 133 - "Project Goals"
+### Community 227 - "Project Goals"
 Cohesion: 0.67
 Nodes (3): Key Requirements, Primary Goal, Project Goals
 
-### Community 134 - "Success Criteria"
-Cohesion: 0.67
-Nodes (3): Musical Qualities, Success Criteria, Technical Metrics
-
-### Community 135 - "Notes"
-Cohesion: 0.67
-Nodes (3): Notes, Risks and Mitigations, Why This Approach?
-
 ## Knowledge Gaps
-- **20 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **37 isolated node(s):** `polyddsp`, `frames_queued`, `h`, `loudness`, `module` (+32 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2841 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **26 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `SensorDDSP` connect `SensorDDSP` to `confirm_attack_ab.py`, `smoke_test_sensor_ddsp.py`, `os`, `sensor_ddsp.py`, `sys`, `make_onset_demo.py`, `test_v9_quad5_port.py`, `eval_stageB_v5.py`, `main`, `eval_stageB.py`, `.step`, `.f0_regression_loss`?**
-  _High betweenness centrality (0.040) - this node is a cross-community bridge._
-- **Are the 2 inferred relationships involving `SensorDDSP` (e.g. with `Reverb` and `StreamingSensorDDSP`) actually correct?**
-  _`SensorDDSP` has 2 INFERRED edges - model-reasoned connections that need verification._
-- **Should `paired_take.py` be split into smaller, more focused modules?**
-  _Cohesion score 0.08181126331811263 - nodes in this community are weakly interconnected._
-- **Why does `EngineDDSP` connect `sensor_ddsp.py` to `pathlib`, `os`, `Sensor Sonification Plan`?**
-  _High betweenness centrality (0.027) - this node is a cross-community bridge._
-- **Are the 10 inferred relationships involving `GenericControlDDSP` (e.g. with `v1.0-collab (2026-12-03)` and `Reverb`) actually correct?**
-  _`GenericControlDDSP` has 10 INFERRED edges - model-reasoned connections that need verification._
-- **Should `SensorDDSP` be split into smaller, more focused modules?**
-  _Cohesion score 0.05874125874125874 - nodes in this community are weakly interconnected._
-- **Why does `GenericControlDDSP` connect `GenericControlDDSP` to `TestSingleTrainingStep`, `os`, `sensor_ddsp.py`, `sys`, `Collab Pipeline Release — Generic Multi-Control DDSP`, `TestImportSmokeTests`, `train_paired_ddsp.py`, `TestConfigLoading`, `.test_evaluate_model_basic`, `TestConfigValidation`, `TestEdgeCases`, `TestSyntheticDataPipeline`?**
-  _High betweenness centrality (0.027) - this node is a cross-community bridge._
+- **Why does `spectrum()` connect `Swarm Acceptance Verification` to `Note Label Generation`?**
+  _High betweenness centrality (0.014) - this node is a cross-community bridge._
+- **What connects `polyddsp`, `frames_queued`, `h` to the rest of the system?**
+  _37 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **Should `Audio Metrics and Preprocessing` be split into smaller, more focused modules?**
+  _Cohesion score 0.03076923076923077 - nodes in this community are weakly interconnected._
+- **Why does `PairedTakeDataset` connect `Paired Take Dataset` to `Audio Metrics and Preprocessing`, `Task 2 Integration Tests`, `Legacy Data Preprocessing`, `Model Edge Case Tests`, `ForestPad Crash Experiment`, `Raw Audio Dataset`, `Import Smoke Tests`?**
+  _High betweenness centrality (0.012) - this node is a cross-community bridge._
+- **Should `Note Label Generation` be split into smaller, more focused modules?**
+  _Cohesion score 0.03618756371049949 - nodes in this community are weakly interconnected._
+- **Why does `GenericControlDDSP` connect `Generic Control DDSP Tests` to `Audio Metrics and Preprocessing`, `Task 2 Integration Tests`, `Generic DDSP Realtime Synth`, `Paired Config Validation`, `Model Edge Case Tests`, `Evaluate Model Tests`, `Config and Checkpoint Tests`, `Import Smoke Tests`, `Paired Take Dataset`?**
+  _High betweenness centrality (0.011) - this node is a cross-community bridge._
+- **Should `Swarm Acceptance Verification` be split into smaller, more focused modules?**
+  _Cohesion score 0.0327281414237936 - nodes in this community are weakly interconnected._
