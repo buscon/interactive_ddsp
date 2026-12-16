@@ -54,7 +54,7 @@ energy combination; do not silently substitute one estimator for another.
 |---|---|
 | Local six-channel “v7” | Gate 5; preFX 0, touch 1/2, master 3. |
 | Local seven-channel “v6” | Gate 5; touch 2/3. Channel 0 is labelled preFX despite a comment describing master left. Resolve against the producer before assigning a layer. |
-| Publicly documented 13-channel source | `docs/FORESTPAD_CALIBRATION_PROTOCOL.md:214` describes f0/proximity/gate at 10/8/9. A shared version name does not imply the six-channel map. |
+| Publicly documented 13-channel source | `c66e5bb:third_party/polyddsp/polyddsp/data_v7.py:5–6,47–50,142–145` maps 8 to raw sensor, 9 to touch gate, 10 to root frequency (`root_hz`) and 11 to mapped proximity. `docs/FORESTPAD_CALIBRATION_PROTOCOL.md:214` lists 10/8/9 and describes the injected sensor and derived gate, but does not name channel 10. |
 | Public five-channel probe | The same protocol (lines 90–105) places output at 0, controls at 1–3 and marker at 4. `scripts/forestpad_stability/characterize_capture.py:112–122` requires five channels, nonempty frames and finite samples. |
 
 Auto-selection rejects counts other than six or seven, but forcing a layout
@@ -86,7 +86,9 @@ files (lines 125–154,193–202,238–249).
    policy separately from the array estimator and layout registry. Start with
    pure offline interfaces, mock clocks and synthetic arrays. Require explicit
    sender and address/index allowlists, finite bounded values and rejection
-   counts. Any later network adapter needs separate authorization, loopback
+   counts. A UDP source allowlist filters traffic but cannot authenticate a
+   sender: source addresses can be spoofed. Any later network adapter needs
+   separate authorization, loopback
    by default and explicit approval for wider exposure. Check model inputs in
    order `[f0_Hz, proximity, touch_gate]`: proximity must equal one throughout
    active touch; proximity alone is valid. Flag violations rather than rewriting
