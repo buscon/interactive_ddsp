@@ -1,7 +1,7 @@
 # Prompting guide for interactive_ddsp
 
 How to ask an AI agent for work on this project, and what the repository's
-rules, skills and hooks already enforce. It is based on the forestPad,
+rules and optional skills describe. It is based on the forestPad,
 harmonicSwarm and mossAndMist work of November–December 2026.
 
 ## 1. Why this exists
@@ -12,7 +12,7 @@ claims that sounded settled and were not:
 | What was reported | What it turned out to be |
 |---|---|
 | "Training completed" | The run had crashed (V8 RMS mask) |
-| "Tests pass" | A scoped subset passed; the full suite does not collect (13 pre-existing errors) |
+| "Tests pass" | A scoped subset passed; a full-suite run had 13 collection errors on 2026-12-15, not necessarily today |
 | "Capture the exact 0→1 sweep" | Conflicted with the sample-exact touch/proximity rule; nothing was captured |
 | "Push the branch" | `origin` is a local path, and the PolyDDSP checkout's `origin` is someone else's repository |
 | "Switch to main" | The checkout is dirty, and local `main` was behind GitHub `main` |
@@ -41,9 +41,10 @@ Short tasks can drop sections, but keep GOAL, SCOPE and APPROVAL.
 
 Weak: "Give me some examples of the model."
 
-Better: "Render three ~20 s files, each with a same-basename control plot:
-three touches in 0–5 s, a proximity sweep 0→1 in 5–10 s, sustained touch in
-10–20 s. Present the files in chat. Do not commit audio or plots."
+Better: "Render three ~20 s files, each with a same-basename control plot.
+Each file contains all three phases: three touches in 0–5 s, a proximity sweep
+0→1 in 5–10 s, and sustained touch in 10–20 s. Present the files in chat.
+Do not commit audio or plots."
 
 **Matched original/model comparison**
 
@@ -60,8 +61,9 @@ Weak: "Push it."
 Better: "Publish only the moss code and documentation to
 `buscon/interactive_ddsp`. Build a clean branch from the live GitHub `main`
 in a separate worktree, audit the outgoing range for audio, checkpoints,
-private `.scd` and secrets, push the feature branch, then fast-forward `main`.
-Never push to `TeeJayBaker/PolyDDSP` or the local `origin`."
+private `.scd` and secrets. Ask for approval before pushing the feature branch,
+and separately before merging or fast-forwarding and pushing `main`. Never push
+to `TeeJayBaker/PolyDDSP` or the local `origin`."
 
 **Investigation versus fix**
 
@@ -87,13 +89,14 @@ cause or remedy. Report findings before changing code or controls."
 
 ## 5. Standing constraints
 
-Also in `AGENTS.md` and, where practical, enforced by hooks.
+Also in `AGENTS.md`. These are instructions, not a security boundary or an
+automatic enforcement guarantee.
 
 - Held-out takes `007`, `014`, `020` and `830737` stay unopened unless
   separately authorised.
 - Never play raw multichannel control captures (e.g. `*_13ch.aiff`).
-- Do not start, stop or reconfigure the shared JACK server without
-  authorisation.
+- Do not start, stop or reconfigure the shared JACK server without explicit
+  user authorisation.
 - Do not commit audio, plots, model checkpoints or original Sentire `.scd`
   patches.
 - Never push to `TeeJayBaker/PolyDDSP`; approved PolyDDSP changes go through
@@ -101,8 +104,9 @@ Also in `AGENTS.md` and, where practical, enforced by hooks.
 - `origin` of this checkout is a local path. Use
   `https://github.com/buscon/interactive_ddsp.git` explicitly.
 - Do not use force pushes. Audit the outgoing range before pushing `main`.
-- Preserve historical controls; do not reframe their touch/proximity
-  relationship as a problem.
+- For forestPad, touch implies proximity 1 throughout the touch; proximity
+  without touch is valid. Verify this coupling in recorded controls. Preserve
+  historical controls as recorded without judgment or silent alteration.
 - Claude models need explicit approval.
 
 ## 6. Repository map
@@ -113,22 +117,20 @@ Also in `AGENTS.md` and, where practical, enforced by hooks.
 | `origin` | Local path, not GitHub |
 | GitHub `main` | Source of truth; local `main` can be stale |
 | PolyDDSP checkout | `origin` is upstream `TeeJayBaker/PolyDDSP`; never push |
-| Full pytest | Does not collect (13 pre-existing errors); report scoped test runs as scoped |
+| Full pytest | On 2026-12-15, a run had 13 collection errors; check current status and report scoped runs as scoped |
 
 ## 7. Repository tooling
 
 - **Rules**: `AGENTS.md`.
 - **Skills** (`.claude/skills/`): `listening-deliverable`, `safe-publish`,
-  `experiment-report`, `capture-safety`.
-- **Hooks** (`.claude/hooks/guard.py`, wired in `.claude/settings.json`):
-  hard-block upstream and force pushes, `main` pushes without
-  `AUDITED_PUSH=1`, staging of audio/checkpoint/`.scd` files, held-out take
-  access, raw multichannel playback and JACK start/stop. The held-out and
-  playback checks are filename heuristics, not guarantees.
-  Tests: `python3 -m pytest tests/test_claude_hooks.py`.
-
-To disable a hook temporarily, remove its entry from `.claude/settings.json`
-for that session; do not edit the guard to weaken a rule without saying so.
+  `experiment-report`, `capture-safety`. These are guidance, not enforcement;
+  whether a client discovers or uses them depends on its configuration.
+- **Hooks**: no project guard hook is provided. Future hooks could provide
+  defense in depth after independent design and testing, but cannot replace
+  approval, manual verification, or a security boundary.
+- **Clients**: Claude Code hooks and settings are not OpenCode hooks. Do not
+  assume a Claude-specific configuration protects OpenCode; check the actual
+  client's configuration and permissions.
 
 ## 8. Checklist before sending a prompt
 

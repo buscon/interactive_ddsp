@@ -6,7 +6,8 @@ description: Use when rendering audio examples or original/model comparisons for
 # Listening deliverable
 
 ## Default set
-Three files of about 20 s, each with a control plot of the same basename:
+Three files of about 20 s, each with a control plot of the same basename.
+Each file contains all three phases:
 1. three touches in 0–5 s
 2. proximity sweep 0→1 in 5–10 s
 3. sustained touch in 10–20 s
@@ -26,5 +27,7 @@ Three files of about 20 s, each with a control plot of the same basename:
 - Keep audio and plots out of Git.
 
 ## Controls
-Preserve historical controls as recorded. If a requested trajectory conflicts
-with the project's control rules, stop and report; do not change it silently.
+For forestPad, touch implies proximity 1 throughout the touch; proximity
+without touch is valid. Verify the coupling in recorded controls. Preserve
+historical controls as recorded without judgment. If a requested trajectory
+conflicts with the rule, stop and report; do not change it silently.

@@ -22,5 +22,7 @@ Separate **verified**, **unverified** and **blocked**.
 
 ## Rules
 - "Training completed" requires a checkpoint and a clean log.
+- Have an independent high-level model verify result claims against raw
+  artifacts before acting on them. Claude models require explicit user approval.
 - Descriptive diagnostics are not causal claims.
 - Do not include private patch source, audio, or checkpoints.

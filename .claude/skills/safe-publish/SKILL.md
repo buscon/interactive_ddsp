@@ -18,16 +18,22 @@ description: Use before committing, pushing or merging work in interactive_ddsp 
 1. `git ls-remote <url> refs/heads/main` and record the live SHA.
 2. New worktree and branch from that SHA; copy or cherry-pick only the
    intended files.
-3. Audit `<base>..HEAD`: file list, blob sizes, no `.wav/.aiff/.png/.pt/.pth/
-   .scd`, no secrets, byte-for-byte match with the approved source commits,
-   `git diff --check`.
-4. Run the scoped tests. Report scoped runs as scoped; the full suite has
-   13 pre-existing collection errors.
-5. Get independent review of the plan and of the results.
-6. Push the feature branch (non-force), then fast-forward `main` and push
-   with `AUDITED_PUSH=1` in the command.
+3. Audit `<base>..HEAD`: file list, blob sizes, no audio, plots, model
+   checkpoints, original or private Sentire `.scd` patches, or secrets;
+   verify a byte-for-byte match with the approved source commits and run
+   `git diff --check`. Legitimate public `.scd` code is not categorically
+   excluded.
+4. Run relevant tests and report scoped runs as scoped. The 13 collection
+   errors recorded on 2026-12-15 are a historical baseline, not a current result.
+5. Get independent high-level model review of the plan before acting and of
+   results against raw artifacts before acting on them. Claude requires explicit
+   user approval. Obtain user approval before any push or merge.
+6. Only after approval and the outgoing-range audit, push the feature branch
+   (non-force), then fast-forward `main` and push if separately approved.
 7. Verify with `git ls-remote`, confirm the protected checkout's HEAD and
-   `git write-tree` are unchanged, then remove the temporary worktrees.
+   `git write-tree` are unchanged. Remove a temporary worktree only after
+   verifying its ownership and clean status (including untracked files); if
+   either is uncertain, leave it in place and report it. Never force removal.
 
 ## Documentation
 State limits next to results: sample size, zero-shot or not, unvalidated
