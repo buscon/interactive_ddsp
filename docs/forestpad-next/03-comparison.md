@@ -87,11 +87,16 @@ review for raw pre-FX versus model only, explicitly noting unresolved delay.
 For the standard take, plan **three mono WAVs and three matching plots**:
 raw pre-FX, reconstructed original and model. With missing stems provide
 only the reviewed pair. Use identical crop, axes and phase markers; show
-waveform, level, root, raw sensor, gate and mapped proximity. Keep extended
-outputs separate. For each version report unscaled RMS and the standard
-deviation of non-overlapping 50 ms linear RMS frames in `[1,3)`, `[7,9)`
-and `[17,19)` s relative to the recorded long-hold onset. Report timing
-uncertainty; limit conclusions to these takes and windows.
+waveform, level, root, raw sensor, gate and mapped proximity. The standard
+hold lasts only 10 s, so it cannot support the `[17,19)` s window.
+
+**Extended take only:** after verifying at least 20 s of uninterrupted touch,
+measure `[1,3)`, `[7,9)` and `[17,19)` s from the recorded hold onset. Require
+each complete window to lie within the active hold and common valid support
+of all compared versions. Reject incomplete windows; never extend into release
+or tail. For each version and window, report unscaled RMS and the standard
+deviation of non-overlapping 50 ms linear RMS frames. Report timing uncertainty
+and limit conclusions to these windows on the extended take.
 
 Inspect audio separately from controls for unexpected silence, discontinuities,
 flat tops and overload before gain. Distinguish float headroom from clipping.
