@@ -1,6 +1,6 @@
 # ForestPad local branch consolidation (read-only report)
 
-Base: `18489ac`. Documentation only. Nothing was merged, pushed, captured, or run. All data below comes from `git log`, `git diff --name-status`, `git rev-parse` and `git hash-object` (blob ids only). No V9 keys or answers, no held-out takes (007/014/020/830737), and no checkpoints were opened.
+Analysis base: `18489ac`. The report branch itself is based on `d543bb9` (the offline tip), so the working tree also contains the offline files. Documentation only. Nothing was merged, pushed, captured, or run. All data below comes from `git log`, `git diff --name-status`, `git rev-parse` and `git hash-object` (blob ids only). No V9 keys or answers, no held-out takes (007/014/020/830737), and no checkpoints were opened.
 
 ## 1. Branches
 
@@ -14,7 +14,7 @@ Base: `18489ac`. Documentation only. Nothing was merged, pushed, captured, or ru
 
 `inventory-recovery` is the large branch. Its additions fall into these groups:
 - 2 renames: the crash and dropout tests moved to `archive/forestpad-unverified/*.disabled`, plus that directory's README.
-- Docs: `docs/FORESTPAD_*` (calibration, characterization spec, phase 2 to 4 plan, design and results, quarantine report, inventory results), `HARMONICSWARM_*`, `MULTIVOICE_*`, `COLLABORATOR_GUIDE.md`, `docs/moss-model/01..03`.
+- Docs: `docs/FORESTPAD_*` (calibration, characterization spec, phase 2 plan and results, phase 3 and 4 plan, design and results, quarantine report, inventory results), `HARMONICSWARM_*`, `MULTIVOICE_*`, `COLLABORATOR_GUIDE.md`, `docs/moss-model/01..03`.
 - `pytest.ini`.
 - `results/harmonicSwarm_20k_20261214/*` (5 files).
 - `scripts/forestpad_stability/*` (7 files, including `characterize_capture.py`, `jack_observer*`, `run_harness.py`, `verify_wav.py`).
@@ -41,15 +41,15 @@ Evidence: pairwise intersection of `git diff --name-only 18489ac..<branch>`.
 | recovery: `docs/FORESTPAD_*`, `HARMONICSWARM_*`, `MULTIVOICE_*`, `moss-model/*` | **keep** | Plan and results records, no collisions except the paths in section 4. |
 | recovery: `results/harmonicSwarm_20k_*` | **keep** | Small logs, yaml and json. |
 | recovery: `third_party/polyddsp/**` | **keep, land as its own commit or PR** | 101 vendored files. It is large and unrelated to ForestPad stability, so it should be reviewable separately. |
-| recovery: `pytest.ini` | **keep, check** | New root config. Verify it does not change collection of existing tests. |
+| recovery: `pytest.ini` | **keep, with a change** | New root config. Its `norecursedirs = third_party .git .venv tmp` replaces pytest's defaults (`.* build dist venv node_modules` and similar) and does not exclude `archive/`, so collection in the protected checkout could walk into untracked `archive/V9/`. Before landing, set it to keep the defaults and add `archive` (for example `.* build dist venv node_modules archive third_party tmp`). Run `--collect-only` only in the landing worktree, never in the protected checkout. |
 | recovery: `scripts/forestpad_stability/*` | see section 4 | Collides with the staged work in the protected checkout. |
 | recovery: `scripts/multivoice`, `sustained_touch`, matching tests | **keep** | Disjoint. |
 
 ## 4. Protected checkout collisions
 
-Checkout: `/home/marcello/Documents/interactive_ddsp`, branch feature/forestpad-quarantine-implementation, HEAD 18489ac, 32 non-V9 status lines (76 including V9). Read-only. Blob ids come from `git hash-object` on the working tree and `git ls-files -s` for the index. `rec` is the blob in a568d12.
+Checkout: `/home/marcello/Documents/interactive_ddsp`, branch feature/forestpad-quarantine-implementation, HEAD 18489ac, `git status --porcelain | wc -l` gives 32 lines (31 without V9). With `-uall` it gives 76 lines (39 without V9). Read-only. Blob ids come from `git hash-object` on the working tree and `git ls-files -s` for the index. `rec` is the blob in a568d12.
 
-**Staged (11 status entries: 9 paths, with the 2 renames each counting a deletion):**
+**Staged (9 staged status lines, 11 paths including the 2 rename sources; with the 2 untracked paths below this makes the 11 collision paths in the landing step):**
 
 | Path | Checkout state | Blob vs recovery | Recommendation |
 |---|---|---|---|
@@ -74,11 +74,18 @@ Non-colliding recovery paths do not touch any dirty path. Untracked-only checkou
 
 ## 5. Proposed safe landing procedure (not executed)
 
-1. Do not merge in the protected checkout. Take a backup first: `git -C <checkout> diff --cached --binary > <scratch>/index.patch`, `git diff --binary > worktree.patch`, plus a manifest of `git status --porcelain=v2`. Do not copy V9 or held-out content.
-2. Create an isolated worktree from 18489ac: `git worktree add /tmp/opencode/forestpad-landing -b orch/forestpad-landing 18489ac`.
-3. Merge the branches in this order, all disjoint: offline, nextstage, pipeline (skip investigation), then recovery. Use `--no-ff` for each. Resolve the 9 collision paths in the worktree only. For the rename or keep rows, apply the recommendations above. Take the 3 AM files from the checkout's final working tree contents, if the owner approves.
-4. Verify in the worktree: `git diff --check`, `python -m pytest --collect-only` (checks `pytest.ini`), synthetic tests only. Do not run capture, JACK, audio or checkpoints.
-5. Preserve the checkout's index. Landing into the checkout is the owner's step, and only after the owner has committed or stashed the dirty entries there (`git stash push --include-untracked`, no reset or force). Staged state can be restored from the `index.patch` backup.
+1. Do not merge in, or write to, the protected checkout. Take a backup into a scratch directory `<scratch>`:
+   - `git -C <checkout> diff --cached --binary > <scratch>/index.patch` and `git -C <checkout> diff --binary > <scratch>/worktree.patch`. These cover tracked changes only.
+   - `git -C <checkout> status --porcelain=v2 -uall > <scratch>/manifest.txt`.
+   - Copy the untracked non-V9 paths explicitly, including `docs/COLLABORATOR_GUIDE.md` and `tests/test_characterize_capture.py`, with `cp --parents` from the `-uall` list. Exclude `archive/V9/` and the held-out takes (007/014/020/830737). Do not open or copy V9 keys or answers.
+2. Create an isolated worktree from 18489ac: `git worktree add /tmp/opencode/forestpad-landing -b orch/forestpad-landing 18489ac`. This worktree does not contain the checkout's uncommitted work. "Keep checkout version" therefore only takes effect if that content is brought in deliberately, as in step 3.
+3. Bring in the owner's work first, as its own commits: apply `index.patch`, then `worktree.patch`, then commit. Add the copied untracked files in a separate commit. How each collision row is then handled:
+   - A rows (README, quarantine report, `__init__.py`, `.scd` probe): the checkout version is now in the branch. The recovery copy is renamed in the landing branch (for example `*_RECOVERY`) or merged by hand.
+   - R rows (crash and dropout tests): the rename arrives with `index.patch`. The dropout recovery copy is identical and is dropped. The crash recovery copy is renamed.
+   - The 3 AM files: the `worktree.patch` edits are applied on top of the staged versions. The recovery versions are kept separately for a three-way merge.
+   - The 2 untracked rows (`COLLABORATOR_GUIDE.md`, `test_characterize_capture.py`): the copied file keeps the original name. The recovery copy is renamed `*_RECOVERY`.
+4. Then merge in order offline, nextstage, pipeline (skip investigation), recovery, with `--no-ff`, resolving the 11 collision paths as above in the worktree only. Fix `pytest.ini` as described in section 3. Verify with `git diff --check`, `python -m pytest --collect-only` and synthetic tests, in the landing worktree only. Do not run capture, JACK, audio or checkpoints.
+5. Prefer not mutating the checkout at all. If the owner wants the landing there, the safest route is to commit the owner's staged work to a branch there first, or to check out the landing branch in a separate worktree. Do not run `git stash push --include-untracked` in the checkout: it would stash and remove the untracked `archive/V9/` and `tmp/`. If a stash is unavoidable, use a pathspec that excludes `archive/V9` and `tmp`.
 6. Review the landing diff against the backup manifest. Per the project rule, a high level model must review the plan and the results before the landing is acted on.
 
 ## 6. Evidence commands
