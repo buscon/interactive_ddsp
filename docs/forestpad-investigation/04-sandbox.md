@@ -3,9 +3,10 @@
 **No approved runtime for [strict-load preflight](02-preflight.md).** The
 inspected locations yielded neither an authenticated CPU-only dependency
 closure nor a verified isolation boundary. Stop before loading either file.
-No launcher was implemented, no isolation smoke test was run and no checkpoint
-was opened. This is a local inventory, not a search of every environment or
-image cache.
+The author reports implementing no launcher, launching no container, running
+no isolation smoke test and opening no checkpoint during this assessment.
+The commit cannot independently establish process history. This inventory
+covers only the locations listed below.
 
 ## Read-only inventory (2026-12-16)
 
@@ -39,8 +40,11 @@ daemon queries, container launches, installs or device probes were needed.
   a rootless engine. Docker group access is not a rootless runtime.
 - dpkg reported Python `3.12.3-0ubuntu2.1`, PyYAML `6.0.1-2build2` and
   NumPy `1:1.26.4+ds-6ubuntu1`, but no `python3-torch`, `libtorch-dev`
-  or `python3-safetensors`. No Torch match in the checked system directories
-  or worktree `.venv`. The main checkout's Python 3.10 environment declares
+  or `python3-safetensors`. The system `dist-packages` globs matched no
+  `torch*` entries. The user and virtual environment `site-packages` globs
+  checked only `torch-*.dist-info`. No such metadata matched in the worktree
+  `.venv`; this does not rule out Torch code there.
+  The main checkout's Python 3.10 environment declares
   `2.14.0+cu130`, and the Python 3.12 user site `2.15.0+cu132`. Both declare
   CUDA support. CPU mapping would not make these CPU-only builds.
 - [`requirements.txt`](../../requirements.txt) lists unpinned dependencies
@@ -54,8 +58,10 @@ daemon queries, container launches, installs or device probes were needed.
    build recipe, exact architecture, package lock and hashes for Python,
    patched CPU-only Torch, PyYAML and all native and transitive dependencies.
    Verify the runtime itself too. Review the exact preflight and source bytes
-   separately against trusted references. Matching local hashes alone is
-   insufficient. No host Python, user site, package cache or fallback pulls.
+   separately against trusted references. Verify patch status separately
+   against security advisories. Valid signatures and matching hashes do not
+   prove that a build is patched or free of vulnerabilities.
+   No host Python, user site, package cache or fallback pulls.
 2. Review a concrete launch specification and its effective state. Require a
    non-root identity without supplementary groups or capabilities, no new
    privileges, syscall filtering, private user/mount/PID/IPC/network namespaces,
