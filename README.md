@@ -316,4 +316,4 @@ See [`docs/README.md`](docs/README.md) for documentation index and [`archive/REA
 
 ## License
 
-This project is licensed under the GNU General Public License v3.0 (see [`LICENSE`](LICENSE)). The vendored `third_party/polyddsp` component keeps its own MIT license in `third_party/polyddsp/LICENSE`.
+This project is licensed under the MIT License (see [`LICENSE`](LICENSE)). The vendored `third_party/polyddsp` component keeps its own MIT license in `third_party/polyddsp/LICENSE`.
