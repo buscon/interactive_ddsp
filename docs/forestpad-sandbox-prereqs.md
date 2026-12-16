@@ -8,22 +8,28 @@ verified.
 
 Sources: `docs/forestpad-investigation/04-sandbox.md` and
 `06-synthetic-sandbox.md` on branch `orch/forestpad-runtime-synthetic`
-(read via `git show`; neither file exists on this branch).
+(read via `git show`; neither file exists on this branch). Two facts below
+come from outside those files and are labelled as such: the `setgroups`
+EPERM result and userns rule (section 1) and the GPU smoke test (section 2).
 
 ## 1. Current state (why the gate is closed)
 
 | Area | Observed | Consequence |
 |---|---|---|
-| Identity | UID 1000 with **13 supplementary groups** (incl. `sudo`, `docker`, `audio`); `setgroups` fails EPERM (`setpriv --clear-groups` exit 127) | Groups cannot be dropped by the job itself |
-| User namespace | Works only with `setgroups deny`; GID translation masks groups but does not clear the list | Not evidence of group removal |
+| Identity | UID 1000 with **13 supplementary groups** (incl. `sudo`, `docker`, `audio`); `setgroups` EPERM (`setpriv --clear-groups` exit 127): **reported (not reproduced here)**; 06 says it came from a supplied host investigation and was not repeated. 06 itself saw the outer process with `setgroups allow`, `gid_map` `0 0 4294967295`, `CapEff` zero | Groups cannot be dropped by the job itself |
+| User namespace | 06 records only that GID translation masks retained groups without clearing the list. "Works only with `setgroups deny`" is the kernel rule for unprivileged `gid_map` writes, observed in a separate host investigation reported to the session, **not in 04/06** | Not evidence of group removal |
 | cgroup v2 | Job would share a service with 100+ processes; no `cpu.max`; no exclusive delegated subtree | No aggregate CPU/memory/PID/swap bound or whole-job kill |
 | Dependencies | No authenticated CPU-only torch closure; local torch builds are CUDA (`2.14.0+cu130`, `2.15.0+cu132`); `requirements.txt` unpinned, no hashes | Runtime provenance unestablished |
-| Synthetic bwrap run | Rlimits, tmpfs, seccomp socket denial behaved, but only per-process limits; teardown not independently censused | Informative only; not approval |
+| Synthetic bwrap run | Rlimits, tmpfs, seccomp socket denial behaved, but only per-process limits; teardown not independently censused. Two blocking observations from 06: **13 supplementary groups still present inside bwrap**, and **three IPv6 loopback route rows** | Informative only; not approval |
 
 ## 2. Separate result: GPU smoke test (not a sandbox)
 
 A separate, bounded GPU smoke test already passed **under the existing
-user**: 86 tensors bitwise equal, 128 ms, synthetic data. It is **not a
+user**: 86 tensors bitwise equal, 128 ms, synthetic data. These figures
+are **not in 04 or 06**. They were reported by the orchestrating session
+from a separate run (logs under `/tmp/opencode/forest-headers.*/`,
+`evidence-cuda.log`; independently rerun by a second reviewer) and were
+**not re-verified for this document**. It is **not a
 security sandbox** and says nothing about **quality or stability**. It
 must not be cited as evidence for any item below.
 
