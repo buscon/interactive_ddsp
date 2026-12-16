@@ -78,6 +78,18 @@ def test_marker_sign_and_common_alignment(lag):
     np.testing.assert_array_equal(mix[crop], stem[crop.start+960:] + aligned)
 
 
+def test_reconstruct_rejects_overflow_from_finite_stems():
+    with np.errstate(all="raise"), pytest.raises(ValueError, match="nonfinite"):
+        c.reconstruct([0, 1e308], [1, 1e308])
+
+
+def test_reconstruct_accepts_largest_finite_sum():
+    limit = np.finfo(np.float64).max
+    with np.errstate(all="raise"):
+        result = c.reconstruct([limit / 2], [limit / 2])
+    assert result[0] == limit
+
+
 def test_no_wrap_or_implicit_offset():
     continuous = np.arange(963)
     transient = np.zeros(963)

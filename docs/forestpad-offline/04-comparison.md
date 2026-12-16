@@ -9,6 +9,8 @@ binary gate. The standard example has three quarter-second touches starting
 at 1, 2 and 3 s in [0,5), an inactive proximity sweep in [5,10), then a
 hold in [10,20). Active samples require mapped proximity **exactly 1**;
 inactive samples can have any proximity in [0,1], including 1.
+`validate_new_controls` checks only mapped proximity and gate. It does
+not validate root frequency or the raw sensor.
 
 Historical input order remains **[root Hz, raw sensor, gate]**, channels
 **[10,8,9]**. Channel 11 is diagnostic mapped proximity only. The new
@@ -18,13 +20,16 @@ judge historical controls with these rules.
 ## Timing and support
 
 `marker_lag(reference, observed)` requires one isolated nonzero sample in
-each synthetic marker vector. A marker at 164 rather than 100 gives +64:
+each synthetic marker vector. It compares positions only, ignoring amplitude
+and sign. It cannot establish marker identity or provide evidence of
+synchronization. A marker at 164 rather than 100 gives +64:
 read observed sample `t + 64` at reference sample `t`. Fix alignment from
 independent markers; never optimize it against model output. For equal
 length N, `common_crop(N, *lags)` intersects reference support with all
 shifted supports. `aligned_view` rejects out-of-range reads.
 
 `reconstruct(continuous, transient)` sums at zero offset by default.
+It raises `ValueError` if any float64 sum is nonfinite, even for finite inputs.
 Only `advance_continuous=True` selects `continuous[960:] + transient[:-960]`.
 That result starts at reference zero and loses its last 960 samples. Include
 960 as a parallel support constraint when comparing it to other arrays:

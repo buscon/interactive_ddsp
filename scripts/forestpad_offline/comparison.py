@@ -46,7 +46,7 @@ def _binary(gate):
 
 
 def validate_new_controls(mapped, gate):
-    """Check only newly synthesized mapped proximity and binary touch."""
+    """Check new mapped proximity and binary gate only; root and raw sensor are unchecked."""
     p, g = _pair(mapped, gate)
     _binary(g)
     if np.any((p < 0) | (p > 1)) or np.any((g == 1) & (p != 1)):
@@ -77,7 +77,7 @@ def touch_runs(gate):
 
 
 def marker_lag(reference, observed):
-    """Observed minus reference sample index, for isolated synthetic impulses."""
+    """Observed minus reference impulse index; ignore amplitude and sign, not an identity check."""
     ref, obs = _pair(reference, observed)
     if np.count_nonzero(ref) != 1 or np.count_nonzero(obs) != 1:
         raise ValueError("expected exactly one nonzero marker per array")
@@ -129,4 +129,8 @@ def reconstruct(continuous, transient, *, advance_continuous=False):
         raise ValueError("advance_continuous must be boolean")
     advance = CONTINUOUS_ADVANCE if advance_continuous else 0
     crop = common_crop(len(cont), advance)
-    return np.add(cont[advance:], trans[crop], dtype=np.float64)
+    with np.errstate(over="ignore", invalid="ignore"):
+        mix = np.add(cont[advance:], trans[crop], dtype=np.float64)
+    if not np.isfinite(mix).all():
+        raise ValueError("stem reconstruction produced a nonfinite sum")
+    return mix
