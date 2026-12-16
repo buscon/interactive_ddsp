@@ -3,7 +3,18 @@
 Documentation-only. Nothing here was changed on public main. Evidence was
 read with `git show` and `grep` only.
 
+Status update (2026-12-16): items (a) and (b) are done locally on branch
+`public/license-readme-20261216` (commit `7735615`), not pushed or
+published. Items (c) and (d) remain open for the owner. Sections below keep
+the original findings at `c66e5bb`; status lines mark what changed.
+
 ## (a) README claims alignment creates `audio.wav`
+
+**Status: done locally, not pushed/published.** Commit `7735615` on
+`public/license-readme-20261216` edits `README.md` (+7/-1) to list only
+`aligned_controls.npz` and `alignment_manifest.json` and to tell users to copy
+their mono 48 kHz PCM recording in as `audio.wav`. The original finding
+follows.
 
 - File and lines: `README.md:65-69` at `c66e5bb`, the list under "Each output
   directory contains:". Line 69 reads "`audio.wav` — mono 48kHz PCM audio".
@@ -31,6 +42,15 @@ read with `git show` and `grep` only.
 
 ## (b) No root LICENSE or COPYING
 
+**Status: done locally, not pushed/published.** Commit `7735615` adds the
+GNU GPL v3 text as `LICENSE` (owner decision 2026-12-16) and a README
+"License" section stating that the vendored `third_party/polyddsp` keeps its
+own MIT license (`third_party/polyddsp/LICENSE`). Before publication, a
+lawyer or the owner should confirm that GPLv3 for the project is compatible
+with the vendored MIT component and that the notice and copyright holder
+are correct. The questions below are kept for that review, in particular
+whether trained weights, recordings and documents need separate terms.
+
 - `git ls-tree --name-only c66e5bb` shows no LICENSE or COPYING, and the
   README has no license text.
 - Question for the owner (no license is chosen here): *Under what terms may
@@ -52,6 +72,13 @@ and held-out split-term patterns; no other class contributed): `graph.json`
 1 line (it is probably a single long line, so the count understates
 occurrences), `GRAPH_REPORT.md` 47 lines. The other categories have not been
 counted.
+
+Status: open. Counts at `c66e5bb` are counts only, with no matched strings
+reproduced here: `graphify-out/graph.json` 1 line, `graphify-out/GRAPH_REPORT.md`
+47 lines. Recommended: the owner reviews privately using the procedure below,
+then regenerates `graphify-out` with protected paths excluded or untracks it
+before publishing. No V9 keys or answers, and no held-out takes, were opened
+for this note.
 
 Procedure (aggregate counts only):
 
@@ -81,6 +108,12 @@ Procedure (aggregate counts only):
   is a different blob (`5ae2403`, from `git ls-files -s`; contents not
   opened). An earlier inventory measured it at +28/-36 lines versus public.
   Parity is not an open question.
+- Update: the staged protected copy (`5ae2403`) has since been saved on branch
+  `wip/forestpad-checkout-20261216` (commit `0b7e33b`). The owner must reconcile
+  which version is authoritative. Recommendation: the public version
+  (`bb23ae7`) stays, because it keeps the stronger limitations wording; the
+  owner's variant is preserved on the wip branch and can be diffed or merged
+  selectively.
 - Owner action: reconcile which version is authoritative before anything is
   published, and update public main or the protected copy accordingly.
 - Content risk to note: the log names agents, models and terminal labels,
@@ -93,8 +126,8 @@ Procedure (aggregate counts only):
 
 Needs these before sharing:
 
-- License: it inherits the open question in (b). Add a notice only once the
-  owner decides.
+- License: GPLv3 is now chosen locally (b), not yet published. Add a notice
+  to the guide only once the license is published.
 - Hostnames: line 146 and the following text warn that TensorBoard event
   filenames can embed the hostname. The guide's own advice is to strip them
   from shared copies. Apply that check to anything attached.
@@ -104,5 +137,5 @@ Needs these before sharing:
 - Commit reference: the guide is pinned to `c66e5bb` (line 12). The
   startup-error workaround there may be obsolete after later fixes. Confirm
   before sharing.
-- Fix the audio.wav claim at the source (item a) so the guide and README
-  agree.
+- The audio.wav claim is fixed in the local README commit (item a), not yet
+  published; the guide and README then agree once it lands.
