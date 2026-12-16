@@ -8,6 +8,7 @@ read.
 import io
 import math
 import sys
+import os
 from pathlib import Path
 
 import numpy as np
@@ -25,7 +26,7 @@ from polyddsp.model.multivoice import (
     upsample_controls)
 from polyddsp.model.sentire_envelope import SentireEnvelope, sentire_envelope
 
-DATA_ROOT = "/home/marcello/sentire/Recordings/Dataset_v7_13ch_20261210"
+DATA_ROOT = os.environ.get("POLYDDSP_DATA_ROOT", "/path/to/Recordings/Dataset_v7_13ch_20261210")
 V, H = 14, 8
 needs_data = pytest.mark.skipif(not Path(DATA_ROOT).is_dir(), reason="no v7 data")
 
