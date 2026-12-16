@@ -7,10 +7,16 @@ read with `git show` and `grep` only.
 
 - File and lines: `README.md:65-69` at `c66e5bb`, the list under "Each output
   directory contains:". Line 69 reads "`audio.wav` — mono 48kHz PCM audio".
-- Evidence: `prepare_paired_take.py:31` states the destination holds
-  `aligned_controls.npz` and `alignment_manifest.json`. A grep of the file
-  finds no WAV writing. Its only `wav` mention is the input description
-  (line 19).
+- Evidence: `prepare_paired_take.py` is only a 57-line wrapper in the repo
+  root (its help text at line 31 names the two outputs). The real writer is
+  `engine_ddsp/paired_take.py`: `np.savez` at line 863 writes
+  `aligned_controls.npz`, and line 871 writes the manifest JSON
+  (`alignment_manifest.json`). The `wave` module is used only to read and
+  validate the input header (`_inspect_audio_wav`, lines 481-495). No code
+  path writes audio.
+- Training reads `audio.wav` by default
+  (`engine_ddsp/paired_data.py:256`, `manifest.get("audio", {}).get("path",
+  "audio.wav")`), so users must supply it themselves.
 - Proposed wording for lines 65-69:
 
   > Each output directory contains:
@@ -41,7 +47,8 @@ Tracked on public main: `graphify-out/graph.json` (about 1.6 MB),
 `graphify-out/GRAPH_REPORT.md`, `cost.json`, `.cloud-cta-shown`. Both main
 files contain lexical indicators in these categories: V9 labels, held-out
 split terms, audio filenames, and answer or mapping terms. Aggregate
-case-insensitive line counts for the first two categories only: `graph.json`
+case-insensitive line counts for the first two categories only (V9 label
+and held-out split-term patterns; no other class contributed): `graph.json`
 1 line (it is probably a single long line, so the count understates
 occurrences), `GRAPH_REPORT.md` 47 lines. The other categories have not been
 counted.
@@ -68,12 +75,14 @@ Procedure (aggregate counts only):
 
 - Public file at `c66e5bb`: 52 lines. Content: quarantine outcome, evidence
   and limits, next validation, and a review and delegation log.
-- Versions compared with `diff`: `feature/forestpad-quarantine-test` and
-  `orch/forestpad-inventory-recovery`. Both are byte-identical to the public
-  file, so no differences were found.
-- Not compared: the staged copy in the primary checkout's index, because
-  reading it was out of scope. The owner should diff it before assuming
-  parity.
+- Byte-identical to the public file (blob `bb23ae7`): the copies on
+  `feature/forestpad-quarantine-test` and `orch/forestpad-inventory-recovery`.
+- Already known to differ: the staged copy in the protected checkout's index
+  is a different blob (`5ae2403`, from `git ls-files -s`; contents not
+  opened). An earlier inventory measured it at +28/-36 lines versus public.
+  Parity is not an open question.
+- Owner action: reconcile which version is authoritative before anything is
+  published, and update public main or the protected copy accordingly.
 - Content risk to note: the log names agents, models and terminal labels,
   and the report states the quarantine is local and unmerged. That wording
   may be stale on public main.
