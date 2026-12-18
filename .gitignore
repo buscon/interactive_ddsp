@@ -34,8 +34,6 @@ stage*/
 *.pth
 !docs/**
 
-# graphify
-graphify-out/cache/
-graphify-out/.graphify_*
-graphify-out/manifest.json
-graphify-out/graph.html
+# Local Graphify outputs and OS metadata
+graphify-out/
+.DS_Store
