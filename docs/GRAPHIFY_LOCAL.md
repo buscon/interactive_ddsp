@@ -1,8 +1,8 @@
 # Local Graphify graphs
 
 `graphify-out/` is a local, ignored cache, not a shared or branch-specific
-artifact. `.graphifyignore` remains tracked and excludes the listed paths from
-Graphify scans; review it before scanning. Git ignore rules do not protect
+artifact. `.graphifyignore` remains tracked and specifies paths to exclude from
+Graphify scans; verify its behavior before scanning. Git ignore rules do not protect
 already tracked files or erase history, and force-adding ignored files can still
 publish them.
 
@@ -23,8 +23,8 @@ The installed version tested here adds post-commit, post-checkout, post-merge
 and post-rewrite hooks. Its code-only rebuild runs asynchronously, so a
 successful commit or switch does not mean the graph is ready or up to date.
 Inspect `~/.cache/graphify-rebuild.log` for completion and errors. The tested
-post-checkout hook runs on actual branch changes only when an output directory
-already exists. Hooks may skip during Git operations, and a rebuild can fail or
+post-checkout hook runs for a checkout that changes HEAD only when an output
+directory already exists. Hooks may skip during Git operations, and a rebuild can fail or
 refuse to shrink a graph. `GRAPHIFY_SKIP_HOOK=1` suppresses the tested hooks for
 an individual Git command.
 
