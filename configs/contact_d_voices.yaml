@@ -1,0 +1,11 @@
+# Participant voice trainer (scripts/contact_d/voice_train.py), one run per voice. Seed is fixed at 0.
+# Hard bounds enforced by the trainer: max_steps <= 50000, max_hours <= 6.
+max_steps: 30000       # ~3300 epochs of 36 takes; about 1 h per voice at 0.11 s/step
+max_hours: 6.0
+batch_size: 4          # whole 20 s takes, peak 7.8 GiB
+lr: 0.003
+lr_final: 0.0003       # cosine over max_steps
+grad_clip: 1.0
+val_every: 500         # 60 validations, a few seconds each
+overfit_steps: 300
+model: {}              # VoiceModel overrides; empty = voice_model.DEFAULTS
