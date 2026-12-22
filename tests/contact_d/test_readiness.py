@@ -85,7 +85,28 @@ def test_symlink_is_rejected(tmp_path):
     target.unlink()
     target.symlink_to("/etc/passwd")
     result = audit.audit_package(d1, True)
-    assert result["checks"]["checksums"]["status"] == "UNVERIFIABLE"
+    assert result["checks"]["checksums"]["status"] == "FAIL"
+
+
+@pytest.mark.parametrize("filename,check_name", [
+    ("manifest.json", "split"), ("SHA256SUMS", "checksums"),
+])
+def test_required_metadata_symlink_fails(tmp_path, filename, check_name):
+    d1 = tmp_path / "d1"
+    fixture(d1)
+    target = d1 / filename
+    target.unlink()
+    target.symlink_to("/etc/passwd")
+    assert audit.audit_package(d1, True)["checks"][check_name]["status"] == "FAIL"
+
+
+def test_intermediate_symlink_fails(tmp_path):
+    d1 = tmp_path / "d1"
+    fixture(d1)
+    directory = d1 / "ddsp/contactD_curve_001"
+    directory.rename(d1 / "other")
+    directory.symlink_to(d1 / "other", target_is_directory=True)
+    assert audit.audit_package(d1, True)["checks"]["checksums"]["status"] == "FAIL"
 
 
 def test_traversal_is_rejected(tmp_path):
@@ -119,6 +140,51 @@ def test_alignment_is_independent_and_ambiguous_is_unverifiable():
     assert audit.alignment({"sample_rate": 48000, "start_sample": 960,
                             "validation": {"first_marker": 960, "limiter_latency": 480,
                                            "audio_start": 960}}) == "FAIL"
+    assert audit.alignment({"sample_rate": 48000, "start_sample": 900,
+                            "validation": {"first_marker": 900, "limiter_latency": 480,
+                                           "audio_start": 1380}}) == "UNVERIFIABLE"
+    assert audit.alignment({"validation": {"first_marker": 960, "limiter_latency": 480,
+                                           "audio_start": 960}}) == "FAIL"
+
+
+def test_family_leakage_and_missing_evidence():
+    train = {"split": "train", "family": "alpha"}
+    val = {"split": "val", "family": "alpha"}
+    assert audit.family_grouping([train, val], sealed=False)["status"] == "FAIL"
+    val["family"] = "beta"
+    assert audit.family_grouping([train, val], sealed=False)["status"] == "PASS"
+    assert audit.family_grouping([train, val], sealed=True)["status"] == "UNVERIFIABLE"
+    val.pop("family")
+    assert audit.family_grouping([train, val], sealed=False)["status"] == "UNVERIFIABLE"
+    val["family"] = " beta "
+    assert audit.family_grouping([train, val], sealed=False)["status"] == "UNVERIFIABLE"
+
+
+def test_missing_pair_and_checksum_completeness_evidence(tmp_path):
+    d1, d2 = tmp_path / "d1", tmp_path / "d2"
+    fixture(d1)
+    fixture(d2, False)
+    sums = d2 / "SHA256SUMS"
+    sums.write_text(sums.read_text().splitlines()[0] + "\n")
+    result = audit.run(d1, d2)
+    assert result["packages"]["D2"]["checks"]["matched_pairs"]["status"] == "UNVERIFIABLE"
+    for package in result["packages"].values():
+        assert package["checks"]["checksums"]["status"] == "PASS"
+        assert package["checks"]["checksum_completeness"]["status"] == "UNVERIFIABLE"
+    assert result["packages"]["D1"]["checks"]["checksum_take_coverage"]["status"] == "PASS"
+    assert result["packages"]["D2"]["checks"]["checksum_take_coverage"]["status"] == "UNVERIFIABLE"
+    assert result["status"] == "NOT_READY"
+
+
+def test_cross_package_family_leakage(tmp_path):
+    d1, d2 = tmp_path / "d1", tmp_path / "d2"
+    rows1, rows2 = fixture(d1), fixture(d2, False)
+    rows1[0]["family"], rows1[1]["family"] = "alpha", "beta"
+    rows2[0]["family"], rows2[1]["family"] = "gamma", "alpha"
+    (d1 / "manifest.json").write_text(json.dumps(rows1))
+    (d2 / "manifest.json").write_text(json.dumps(rows2))
+    result = audit.run(d1, d2)
+    assert result["checks"]["development_family_grouping"]["status"] == "FAIL"
 
 
 def test_cli_nonzero_and_no_write(tmp_path):
