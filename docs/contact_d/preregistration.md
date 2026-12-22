@@ -71,3 +71,14 @@ window overlapping an earlier choice; ties go to the lowest take id, then earlie
 
 A category whose value is zero everywhere is reported as absent, not substituted.
 `pause_dropout` is a control dropout; it need not coincide with an audio pause.
+
+## Disclosure: grey-box prior (added before any training, from the T4 review)
+
+- `ContactModel` is instrument-specific. Oscillator pitches, gong ratios, the
+  distance to pulse-rate curve, zone edges and the 20 Hz dropout median/hold are
+  fixed priors from the instrument's synth source, stored in `model_config`.
+  Amplitudes, bell widths, pulse offset and 2-channel strike excitation are learned.
+  Good pulse timing is therefore built in, not evidence of learning.
+- The descriptive 2-channel comparison with the `contact-d-mse-20261221` pilot is
+  not equal-prior: the pilot has weaker priors.
+- Transfer to other instruments or rates requires changing these priors.
