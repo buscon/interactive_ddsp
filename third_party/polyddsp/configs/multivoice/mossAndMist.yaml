@@ -1,7 +1,7 @@
 # mossAndMist multi-voice model
 name: mossAndMist
 # No v7 dataset has been recorded for this sound yet: set data_root before training.
-data_root: /home/marcello/sentire/Recordings/Dataset_v7_13ch_mossAndMist
+data_root: /path/to/Recordings/Dataset_v7_13ch_mossAndMist  # placeholder: set to your local dataset
 split: train            # train only
 # Check after recording: residual energy above 12.5 f on the continuous stem
 # (harmonics 13..36 are not modelled) must be >= 40 dB below the hum.

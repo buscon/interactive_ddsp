@@ -12,6 +12,7 @@ import json
 import math
 import subprocess
 import sys
+import os
 from pathlib import Path
 
 import numpy as np
@@ -40,8 +41,8 @@ ROOTS = {"whisperingCanopy": 146.83, "mossAndMist": 130.81, "harmonicSwarm": 133
 POINTS = [(p, t) for p in (0.3, 0.7, 1.0) for t in (0, 10, 40)]
 BASE_COMMIT = "ced920c"
 KR = ("whisperingCanopy", "harmonicSwarm")          # EnvGen.kr touch envelopes
-V6 = Path("/home/marcello/sentire/Recordings/Dataset_v6_20261122")
-EXPORT_PYTHON = Path("/home/marcello/Documents/polyddsp-fork/.venv-export/bin/python")
+V6 = Path(os.environ.get("POLYDDSP_V6_ROOT", "/path/to/Recordings/Dataset_v6"))
+EXPORT_PYTHON = Path(os.environ.get("POLYDDSP_EXPORT_PYTHON", "/path/to/.venv-export/bin/python"))
 
 
 def config(sound):

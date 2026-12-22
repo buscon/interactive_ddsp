@@ -1,6 +1,6 @@
 # forestPad multi-voice model
 name: forestPad
-data_root: /home/marcello/sentire/Recordings/Dataset_v7_13ch_20261210
+data_root: /path/to/Recordings/Dataset_v7_13ch_20261210  # placeholder: set to your local dataset
 split: train            # train only (14 takes)
 model:
   sr: 48000
