@@ -1,0 +1,11 @@
+# Contact D trainer (scripts/contact_d/train.py). Seed is fixed at 0.
+# Hard bounds enforced by the trainer: max_steps <= 50000, max_hours <= 6.
+max_steps: 20000
+max_hours: 6.0
+batch_size: 4          # whole 20 s takes
+lr: 0.003
+lr_final: 0.0003       # cosine over max_steps
+grad_clip: 1.0
+val_every: 500
+overfit_steps: 300
+model: {}              # ContactModel overrides; empty = model.DEFAULTS
