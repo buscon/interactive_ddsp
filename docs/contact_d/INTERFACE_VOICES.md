@@ -22,15 +22,15 @@ evaluation noise, test conventions) applies unless this file says otherwise.
 From `raw/<take>/ticks.jsonl`, `tick["voices"][v]`; 400 ticks with `sequence` 0..399.
 Tick `i` fills frames `5i .. 5i+4`.
 
-| col | name | definition |
-|---|---|---|
-| 0-3 | `reed pad pulse glass` | zone weights as recorded |
-| 4 | `active` | 0 or 1 |
-| 5-6 | `x y` | room position, 0..1 |
-| 7 | `speed` | speed / 2.5 |
+| col | name | definition | accepted raw value (else abort) |
+|---|---|---|---|
+| 0-3 | `reed pad pulse glass` | zone weights as recorded | finite, [0, 1 + 1e-6], then clipped to 1 |
+| 4 | `active` | recorded value | exactly 0 or 1 |
+| 5-6 | `x y` | room position | finite, [0, 1 + 1e-6], then clipped to 1 |
+| 7 | `speed` | `clip(speed, 0, 2.5) / 2.5`, as `dance_voices.scd` does | finite and >= 0; above 2.5 is clipped, not an error |
 
-An entry may have only the first five values (no `/uwb/motion` yet): `x y speed` are then 0.
-Non-finite or out-of-range values abort. No other tick field is a model input.
+`len(tick["voices"]) == 2` and each entry has exactly 5 or 8 values. With 5 values (no
+`/uwb/motion` yet) `x y speed` are 0. No other tick field is a model input.
 
 ## 4. `voice_data.py`
 
@@ -46,7 +46,9 @@ def alignment_report(takes_with_raw) -> per take: first audible sample vs 2400*f
 ```
 
 The alignment report must show, on all 48 dev takes and both voices, that the first
-non-zero target sample is within [0, 16] samples of `2400 * first_active_tick`.
+non-zero target sample is within [0, 16] samples of `2400 * first_active_tick`. A take in
+which a voice never becomes active must have an all-zero target for it; it is reported as
+`never_active` and does not count as an alignment failure.
 
 ## 5. `voice_model.py`
 
@@ -90,7 +92,17 @@ One set, fixed pattern, same windows for every stream:
 
 - Scenarios, chosen from controls only: `01_gong`, `02_dropout`, `03_movement`,
   `04_sustained` (the four windows of `evaluate.excerpts`), `05_zone_change` (most changes
-  of dominant zone, either voice), 5 s each, plus `full/take<ID>/` 20 s for all 12 val takes.
+  of dominant zone, either voice), 5 s each.
+- `05_zone_change`: candidate windows are 500 frames, starting every 100 frames. Value =
+  number of frames where the dominant zone (argmax of cols 0-3, only frames where that
+  voice is active in both neighbours) differs from the previous frame, summed over both
+  voices. Windows overlapping one of `01`-`04` (same take, start distance < 500) are
+  excluded. Ties: lowest take id, then earliest start. Value 0 everywhere: reported absent.
+- Full takes: `<out>/full/take<ID>/{voice0,voice1,shared,all}_{original,model}.wav`, 20 s,
+  all 12 val takes.
+- Every scenario folder and full-take folder also has `plot.png` (controls and 20 ms
+  envelopes, original vs model, one row per stream). Times quoted anywhere are positions
+  within the file.
 - `shared_model` is the 3-channel shared model after the streaming fix. All files are
   48 kHz stereo FLOAT; `shared` is duplicated on both channels.
 - `all = 0.4875 * (0.67 * 0.72 * (voice0 + voice1) + 0.55 * shared)`, the `danceMixer`
