@@ -1,110 +1,92 @@
 # Contact D readiness audit (development evidence)
 
-This is a read-only, fail-closed **development-data** audit. It distinguishes
-`READY_FOR_DEV` (every development evidence gate passes) from any
-training-readiness claim, which it **never makes**
-(`"training_readiness": "NOT_CLAIMED"` in every report). No real-data audit
-was run as part of this implementation; development used synthetic fixtures.
-The real development-only run happens separately after independent review.
-
-Run with explicit package directories (no paths are hardcoded):
+A read-only, fail-closed **development-data** audit. `READY_FOR_DEV` means every
+gate below passes. It **never** claims training readiness
+(`"training_readiness": "NOT_CLAIMED"` in every report). The implementation was
+tested on synthetic fixtures only; the audit itself has not been run on real
+data.
 
 ```sh
 python3 -B scripts/contact_d/readiness.py --d1 /path/to/D1 --d2 /path/to/D2
 ```
 
-JSON goes to stdout; `READY_FOR_DEV` exits 0, `NOT_READY` exits 1. Every
-check is PASS, FAIL, or UNVERIFIABLE; any FAIL or UNVERIFIABLE in a gate
-prevents `READY_FOR_DEV`.
+JSON goes to stdout; `READY_FOR_DEV` exits 0, `NOT_READY` exits 1. Each gate is
+PASS, FAIL or UNVERIFIABLE (evidence absent, or the gate did not run). Anything
+but PASS prevents `READY_FOR_DEV`.
 
-## Status and caveats
+Each package also reports `dataset_role`, copied from the per-take alignment
+manifests. The current exports declare
+`portable_paired_take_aligned_v1_not_sentire_trainer_ready`. The role is
+reported, not gated.
 
-`status` is `READY_FOR_DEV` only when all gates below PASS in both packages
-and the joint development family grouping PASSes. Two caveats are always
-reported prominently at the top level and never block `READY_FOR_DEV`, but
-they are never lifted either:
+## Fixed inventory
 
-- `sealed_test_family_uninspected` (UNVERIFIABLE): D1 test takes 025–030
-  are never opened, hashed, or listed; only take/split label metadata is
-  read from their manifest rows, and their family labels are not inspected.
-- `acoustic_alignment_diagnostic` (UNVERIFIABLE): `audio.wav` payloads are
-  checksummed but never acoustically compared against the raw shared stems.
-  Alignment evidence is metadata-only; no correction is ever applied, let
-  alone twice.
+| Set | Takes |
+| --- | --- |
+| D1 development | 001–024 |
+| D1 sealed test | 025–030 |
+| D2 development | 031–054 |
+
+`split` requires `manifest.json` to list exactly these takes, with the test set
+exactly 025–030, before any payload is read. If either package fails, neither is
+opened further.
+
+Sealed take payloads are never opened, hashed or listed, and `safe_read` refuses
+any path naming one. The package metadata files (`manifest.json`, `events.csv`,
+`SHA256SUMS`) are read and hashed whole, so their sealed lines pass through
+memory. On load, sealed manifest rows are reduced to the take ID, split and
+family label, and sealed `events.csv` rows are dropped.
 
 ## Gates
 
-Per package (D1 and D2):
+Per package:
 
-- `split` — both manifests must validate before any payload is touched: D1
-  must have exactly six test labels, D2 none; train and val nonempty; no
-  cross-package take identity collision. Test rows contribute take/split
-  label metadata only.
-- `checksums` — every listed development file under `raw/<dev-take>/` or
-  `ddsp/<dev-take>/` is opened via `safe_read` and hashed; sealed entries are
-  counted (`skipped_test_entries`) and skipped, never opened.
-- `checksum_take_coverage` — every development take has at least one
-  verified listed file (not file completeness).
-- `checksum_completeness` — the explicit required inventory
-  (`aligned_controls.npz`, `alignment_manifest.json`, `audio.wav`,
-  `controls.csv`, `events.npz`, `take.json` under each allowlisted dev take)
-  must be present in `SHA256SUMS` and verified. A missing required entry is
-  FAIL; a listed-but-unreadable required file stays UNVERIFIABLE.
-- `raw_alignment_metadata` and `per_take_alignment` — the signed marker 960
-  plus limiter 480 give raw target start 1440 at 48 kHz. Per-take
-  `alignment_manifest.json` fields are validated and cross-checked against
-  the package manifest (`first_marker`, `end_frame`, `limiter_latency`,
-  `audio_start`, `audio_end`, gong fields, frame grid, `audio_sample_bounds`,
-  `frame_sampling_convention`, `source_provenance` payload hashes). A
-  double-shift (`audio_start` 2880 or 0) or a wrong-sign shift
-  (`marker - limiter`) is FAIL; any other inconsistency among valid integer
-  fields is FAIL; missing or consistent-but-noncanonical values are
-  UNVERIFIABLE. The audit never shifts anything itself, so a correction can
-  never be applied twice.
-- `controls_hold` — the 100 Hz frame-start zero-order hold is reconstructed
-  from the 20 Hz timestamped `controls.csv` rows (each observation holds the
-  five frames `[5i, 5i+5)`, boundaries included, mapped by its own timestamp
-  so a one-frame shift is caught) and compared against
-  `aligned_controls.npz`. NaN/Inf anywhere is FAIL. `valid`/`gate` must be
-  boolean tracking-validity channels that agree with each other; `valid_mask`
-  is state coverage and must not equal the broadcast of `valid`, `gate`, or
-  any touch channel (conflation is FAIL) and must report full coverage.
-  `frame_times_s` must be the 100 Hz grid and `audio_sample_bounds` must be
-  `[0, n_frames * block]`.
-- `events_coordinates` — target-relative (`events.npz` `gong_samples`,
-  `contact.gong_samples`, `validation.gong_samples`), raw marker
-  (`manifest.json` `gong_frames` = target + `first_marker`), and shared-stem
-  (package `events.csv` `raw_shared_sample` = `raw_gong_sample` +
-  `limiter_latency`) coordinates are distinguished and must be mutually
-  consistent; `gong_onset` must be the next-or-equal frame-start impulse grid;
-  `contact.events_sha256` must match the `events.npz` bytes.
-- `event_provenance` — audio-derived event provenance is rejected as model
-  input (FAIL); a declared non-audio origin (events file, tracker, sensor,
-  OSC, ticks, markers) is PASS; anything ambiguous or undeclared is
-  UNVERIFIABLE.
-- `family_grouping` — exact development family labels must be disjoint
-  across train and val within the package (and jointly across packages via
-  `development_family_grouping`), compared case-sensitively without
-  normalization.
-- `matched_pairs` (D2) — `pair_checks.csv` has no pair ID column; pair
-  membership is derived from adjacent rows plus the family/split equality
-  assertion verified in the source of `reproduction/review.py`
-  (`if j%2==0: assert row['family']==s[j+1]['family'] and
-  row['split']==s[j+1]['split']`), cross-checked against the manifest
-  family labels and the scenario prefix. A pair straddling train/val or any
-  reference to a sealed 025–030 take is FAIL; a family or scenario-prefix
-  mismatch leaves matched-pair identity UNVERIFIABLE. D1 declares no matched
-  pairs; an unexpected `pair_checks.csv` there stays UNVERIFIABLE.
+- `checksums`: every listed development file under `raw/` or `ddsp/`, plus
+  `manifest.json`, `events.csv` and (D2) `pair_checks.csv`, matches
+  `SHA256SUMS`.
+- `checksum_completeness`: the required files are all listed. These are the six
+  `ddsp/<take>` files, `ticks.jsonl`, `stems.wav` and `stems.wav.sync.csv` under
+  `raw/<take>`, and the package files above.
+- `alignment`: exact comparison with the fixed geometry (48 kHz, marker 960,
+  limiter 480, target start 1440, 960000 samples, 2000 frames at 100 Hz, 400
+  ticks) in both manifests, and the `source_provenance` hashes.
+- `controls`: the nine channels in fixed order; `controls.csv` is 400 rows on the
+  20 Hz grid and `aligned_controls.npz` is exactly its frame-start hold;
+  `valid_mask` all true; values finite; `valid` boolean and equal to `gate`;
+  `distance_m < 0` exactly when `valid == 0`; the invalid frame count equals both
+  declared `invalid_frames`.
+- `events`: `events.npz`, both manifests and `events.csv` agree on gong samples
+  (target, raw and shared coordinates) and counts; `gong_onset` is the
+  next-or-equal frame impulse grid; a gong after the last frame start fails.
+- `event_provenance`: rests on raw evidence, not on descriptive text.
+  `ticks.jsonl` and `stems.wav.sync.csv` match both `contact.raw_sha256` and
+  `SHA256SUMS`, hold sequences 0–399 and agree with `controls.csv` on `valid`.
+  Ticks with `gong: true` equal `gong_ticks`; their sync frames minus the first
+  equal `events.npz` `gong_samples`; and `distance_m` with `valid` alone replays
+  them.
+- `audio`: `stems.wav` (six-channel PCM24, same two checksums) has identical
+  shared channels 5 and 6, and `audio.wav` (mono PCM16, 960000 frames) equals
+  `rint(shared[1440:961440] / 256)` clipped to int16.
+- `matched_pairs` (D2 only): each family has exactly two takes with the same
+  split and seed and different scenarios; `pair_checks.csv` covers exactly the
+  D2 takes and agrees on `scenario` and `split`.
 
-## Safety rules
+Across both packages:
 
-All reads go through `safe_read` (no-follow directory-descriptor traversal;
-symlinks, non-regular files, and hard-linked files rejected). `.npz` files
-are loaded strictly via `np.load(io.BytesIO(safe_read(...)), allow_pickle=False)`;
-`np.load(path)` and `allow_pickle=True` never occur, and `raw/`/`ddsp/` are
-never listed, globbed, or scanned — only explicit required-file lists per
-allowlisted development take are read. Sealed D1 test takes 025–030 are
-never opened, hashed, or listed. Dataset paths are passed explicitly on the
-CLI; the audit writes nothing and prints the report to stdout only. Do not
-run it against actively changing or untrusted datasets: concurrent mutation
-and independent copies cannot be excluded by this audit.
+- `development_family_grouping`: no family label in both train and val.
+- `test_family_disjoint`: no D1 test family label (manifest metadata only) among
+  the development labels.
+
+### Replay rule
+
+Taken from the tracker in the captured `dance_contact.scd`: an invalid reading
+resets; three consecutive readings at or below 0.70 m arm; two consecutive
+readings above 0.70 m then fire.
+
+## Limits
+
+All reads use no-follow directory descriptors and reject symlinks, non-regular
+and hard-linked files. `.npz` files load from memory with `allow_pickle=False`.
+The audit writes nothing. Do not run it on changing or untrusted data: it cannot
+exclude concurrent mutation. The checksums are package self-consistency, not an
+external signature.
