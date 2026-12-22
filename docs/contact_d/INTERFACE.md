@@ -18,7 +18,8 @@ A change to this file needs a new review.
 ## 2. Time base
 
 - Audio: mono, 48 kHz, PCM16, 960000 samples (`ddsp/<take>/audio.wav`). Float = int16 / 32768.
-  No gain, normalization or time shift. The 960 + 480 offset is already applied in this file.
+  No gain, normalization or time shift. The 960 + 480 offset is already applied in this file
+  (T2 verifies this against the raw stems before training).
 - Frames: 2000 per take at 100 Hz. Frame `k` is audio samples `[480k, 480(k+1))`.
   A control value is the value at the frame start (zero-order hold).
 
@@ -38,6 +39,7 @@ A change to this file needs a new review.
   It must be true for `distance_m` and `valid` on all frames.
 - Gong: `events.npz:gong_onset` (`uint8`, `[2000]`), from `gong_samples` (relative to
   `audio.wav`) at frame `ceil(sample/480)`. It is an impulse and is never held or repeated.
+  Values must be 0 or 1 and every frame index must be in `[0, 2000)`; otherwise abort.
 - `gong_decay`, `armed`, `tension`, `close_hold`, `smooth_m`, `gate`, `pitch_hz` are not inputs.
 - Variants: `2ch = [proximity, valid]`, `3ch = [proximity, valid, gong]`. Primary: `3ch`.
 - Controls are already in [0, 1]; no fitted normalization. Any statistic that is fitted
@@ -76,7 +78,11 @@ class ContactModel(torch.nn.Module):
   (max absolute difference <= 1e-5 on CPU and on GPU). `state` carries recurrent state,
   oscillator phase, amplitude ramps and filter tails.
 - The model must be able to sustain a gong tail of several seconds after the one-frame impulse.
-- Evaluation noise for a take: `torch.Generator().manual_seed(0)`, generated on CPU.
+- Evaluation noise, exactly, one fresh generator per take, then moved to the device:
+  `g = torch.Generator().manual_seed(0)`;
+  `noise = torch.rand((1, T*480), generator=g, dtype=torch.float32) * 2.0 - 1.0`.
+- `state` is `None` or a flat `dict[str, Tensor]`. `forward` never mutates the input state;
+  it returns a new dict. The caller may `detach`/`clone` its values freely.
 
 ## 6. Checkpoint
 
@@ -89,7 +95,8 @@ class ContactModel(torch.nn.Module):
 ## 7. `scripts/contact_d/evaluate.py` and `render.py` (T5)
 
 ```python
-def selection_score(predictions, targets) -> float   # lower is better; arrays [N, 960000]
+def selection_score(predictions: np.ndarray, targets: np.ndarray) -> float
+# float32 [N, 960000]; lower is better; returns float('inf') if any value is non-finite
 ```
 
 - `train.py` selects `best.pt` by `selection_score` over all 12 val takes.
@@ -97,8 +104,9 @@ def selection_score(predictions, targets) -> float   # lower is better; arrays [
   the control interventions and the listening excerpts before any training.
 - The 2ch variant alone is compared with the earlier 2ch pilot. 3ch is reported separately.
 - `render.py --checkpoint --d1 --d2 --out` writes matched target and model WAVs
-  (mono 48 kHz, no normalization), control and envelope plots, and `provenance.json`.
-  `--out` must be outside the repository and the dataset roots.
+  (mono 48 kHz, `FLOAT` subtype, no normalization), control and envelope plots, and
+  `provenance.json`. `--out` must be outside the repository and the dataset roots and
+  must not already exist.
 
 ## 8. Tests
 
