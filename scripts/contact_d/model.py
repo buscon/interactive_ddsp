@@ -17,6 +17,9 @@ Notes for callers:
   segment from the middle of a take needs the state left by the frames before
   it (run them under `no_grad`), otherwise its bell pulses are out of phase.
 - Call `.train()` before a backward pass on CUDA (a cuDNN GRU requirement).
+- The encoder and GRU are evaluated in float64 (weights stay float32) and
+  `state["hidden"]` is float64: a trained GRU can amplify float32 rounding, which
+  differs between chunk lengths, far above the streaming tolerance.
 - Memory grows with T**2 at control rate: trivial for 2000 frames, but render
   recordings of many minutes in chunks.
 """
@@ -71,13 +74,6 @@ def leaky(x, decay, initial):
     kernel = decay ** lag.clamp(min=0)[..., None] * (lag >= 0)[..., None]
     return (torch.einsum("kjd,bjd->bkd", kernel, x)
             + decay ** (steps[:, None] + 1) * initial[:, None])
-
-
-def full_precision_gru():
-    """cuDNN RNNs default to TF32, whose ~1e-4 error breaks streaming exactness."""
-    cudnn = torch.backends.cudnn
-    return cudnn.flags(enabled=cudnn.enabled, benchmark=cudnn.benchmark,
-                       deterministic=cudnn.deterministic, allow_tf32=False)
 
 
 def with_previous(x, previous):
@@ -156,7 +152,7 @@ class ContactModel(nn.Module):
             held=full(value=c["rest_proximity"]),
             smooth=full(1, value=c["rest_proximity"], dtype=torch.float64),
             pulse=full(1, dtype=torch.float64),
-            hidden=full(c["hidden"]),
+            hidden=full(c["hidden"], dtype=torch.float64),
             decay=full(len(c["decays_s"])),
             levels=full(self.n_osc + self.n_bell + c["noise_bands"]),
             noise=full(self.taps - 1),
@@ -192,6 +188,21 @@ class ContactModel(nn.Module):
         return held, start.remainder(1).float(), cycles.float(), dict(
             recent=recent[:, frames:].clone(), held=held[:, -1].clone(),
             smooth=smooth[:, -1].clone(), pulse=end[:, -1].remainder(1))
+
+    def recurrent(self, x, hidden):
+        """Encoder and GRU in float64; returns float32 features and the float64 state.
+
+        Both run in float64 because their rounding depends on the chunk length
+        and the recurrence can amplify it. float64 also rules out cuDNN's TF32.
+        """
+        linear, gru = self.encoder[0], self.gru
+        encoded = F.silu(F.linear(x.double(), linear.weight.double(), linear.bias.double()))
+        out, hidden = torch.gru(
+            encoded, hidden[None].double().contiguous(),
+            [gru.weight_ih_l0.double(), gru.weight_hh_l0.double(),
+             gru.bias_ih_l0.double(), gru.bias_hh_l0.double()],
+            True, 1, 0.0, self.training, False, True)  # biases, layers, dropout, ..., batch first
+        return encoded.float(), out.float(), hidden[0]
 
     def oscillators(self, levels, previous, phase):
         sin, cos = phase.sin(), phase.cos()
@@ -233,9 +244,8 @@ class ContactModel(nn.Module):
         held, pulse, cycles, new = self.track(controls, state)
 
         zones = ((held[..., None] - self.zone_edges) / (1 - self.zone_edges)).clamp(0, 1)
-        encoded = self.encoder(torch.cat((controls, zones), dim=-1))
-        with full_precision_gru():
-            recurrent, hidden = self.gru(encoded, state["hidden"][None].contiguous())
+        encoded, recurrent, hidden = self.recurrent(
+            torch.cat((controls, zones), dim=-1), state["hidden"])
         features = self.norm(recurrent + encoded)
 
         strike = (controls[..., 2:] if self.config["n_controls"] == 3
@@ -255,6 +265,6 @@ class ContactModel(nn.Module):
         hiss, tail = self.filtered_noise(bands, bands0, noise, state["noise"])
         audio = (self.oscillators(tones, tones0, phase)
                  + self.bell_pulses(pulses, pulses0, phase, pulse, cycles) + hiss)
-        new.update(frame=state["frame"] + frames, hidden=hidden[0], decay=decay[:, -1],
+        new.update(frame=state["frame"] + frames, hidden=hidden, decay=decay[:, -1],
                    levels=levels[:, -1], noise=tail)
         return audio.flatten(1), new

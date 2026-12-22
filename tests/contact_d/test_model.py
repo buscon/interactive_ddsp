@@ -99,6 +99,71 @@ def test_full_take_streaming(device):
     assert (full - chunked).abs().max() <= 1e-5
 
 
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("n_controls", [2, 3])
+@pytest.mark.parametrize("seed", [0, 1])
+def test_streaming_with_rounding_amplifying_gru(device, n_controls, seed):
+    """Large GRU weights amplify rounding, as the trained 3ch model did after a gong.
+
+    With a float32 recurrence on CUDA some of these cases drift far above the
+    tolerance (up to 0.6); ordinary initial weights do not show the problem.
+    """
+    torch.manual_seed(seed)
+    model = cm.ContactModel(n_controls)
+    with torch.no_grad():
+        model.decoder[-1].weight.mul_(8)
+        model.gru.weight_hh_l0.mul_(6)
+        model.gru.weight_ih_l0.mul_(6)
+    model.to(device).eval()
+    controls, noise = inputs(n_controls, 2000, 1, device)
+    with torch.no_grad():
+        full, end = model(controls, noise)
+        for sizes in ([1, 3, 10, 50, 137], [97]):
+            chunked, chunk_end = stream(model, controls, noise, sizes)
+            assert (full - chunked).abs().max() <= 1e-5
+            assert torch.allclose(end["hidden"], chunk_end["hidden"], rtol=0, atol=1e-6)
+
+
+def test_float64_recurrence_keeps_float32_weights_and_matches_gru():
+    model = make(3)
+    controls, noise = inputs(3, 20)
+    with torch.no_grad():
+        _, state = model(controls, noise)
+        assert state["hidden"].dtype == torch.float64
+        assert all(p.dtype == torch.float32 for p in model.parameters())
+        x = torch.cat((controls, torch.zeros(2, 20, len(model.zone_edges))), -1)
+        encoded, out, hidden = model.recurrent(x, torch.zeros(2, model.config["hidden"]))
+        expected, expected_hidden = model.gru(model.encoder(x))
+        # A float32 state from before the change is accepted.
+        old = dict(state, hidden=state["hidden"].float())
+        assert torch.allclose(model(controls, noise, old)[0],
+                              model(controls, noise, state)[0], atol=1e-5)
+    assert torch.allclose(encoded, model.encoder(x), atol=1e-6)
+    assert torch.allclose(out, expected, atol=1e-5)
+    assert torch.allclose(hidden.float(), expected_hidden[0], atol=1e-5)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_recurrence_is_torchscript_compatible(device, tmp_path):
+    class Recurrence(torch.nn.Module):
+        recurrent = cm.ContactModel.recurrent
+
+        def __init__(self, model):
+            super().__init__()
+            self.encoder, self.gru = model.encoder, model.gru
+
+        def forward(self, x, hidden):
+            return self.recurrent(x, hidden)
+
+    module = Recurrence(make(3, device)).eval()
+    x = torch.rand(1, 30, 3 + len(cm.DEFAULTS["zones"]), device=device)
+    hidden = torch.zeros(1, cm.DEFAULTS["hidden"], dtype=torch.float64, device=device)
+    torch.jit.script(module).save(str(tmp_path / "r.ts"))
+    with torch.no_grad():
+        for a, b in zip(torch.jit.load(str(tmp_path / "r.ts"))(x, hidden), module(x, hidden)):
+            assert torch.allclose(a, b)
+
+
 @pytest.mark.parametrize("n_controls", [2, 3])
 def test_causal(n_controls):
     model = make(n_controls)
