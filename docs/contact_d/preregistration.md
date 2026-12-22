@@ -82,3 +82,42 @@ A category whose value is zero everywhere is reported as absent, not substituted
 - The descriptive 2-channel comparison with the `contact-d-mse-20261221` pilot is
   not equal-prior: the pilot has weaker priors.
 - Transfer to other instruments or rates requires changing these priors.
+
+## Deviation 1 (post hoc, 2026-12-22): float64 recurrence for streaming stability
+
+Made **after** training and after seeing the 3ch gate fail. No threshold, gate, split,
+checkpoint or parameter changed, and nothing was retrained.
+
+**Original result (stands as the preregistered result of the trained float32 model):**
+3ch FAILED `streaming_equals_offline`: max abs difference 2.78e-5 on CUDA (> 1e-5),
+4.62e-6 on CPU (`eval-3ch.json`). 2ch passed (7.5e-7 CUDA, 1.3e-6 CPU).
+
+**Diagnosis:** only `contactD_curve_023` exceeded the limit. After the 5.25 s gong the
+learned GRU briefly amplified float32 rounding differences between chunk lengths
+(from about 1e-6 to 8e-4 within 0.8 s); with cuDNN disabled the maximum was 7.5e-6.
+
+**Change (`scripts/contact_d/model.py`):** the encoder and GRU are evaluated in float64;
+`state["hidden"]` is float64 (a float32 state is still accepted). Weights and
+`state_dict` are unchanged; the decoder and audio path stay float32. The now unneeded
+TF32 context manager was removed.
+
+**Re-evaluation** of the same checkpoints on the same 12 validation takes, CUDA
+(`eval-{3ch,2ch}-streamfix.json`, written beside the old reports; `model.py` sha256
+`73f6d428e25e65f8186953baa0f5da23012b682f10df956d2371e26fc23d607b`):
+
+| | 3ch before | 3ch after | 2ch before | 2ch after |
+|---|---|---|---|---|
+| streaming max diff, CUDA | 2.78e-5 (FAIL) | 4.77e-7 | 7.5e-7 | 5.36e-7 |
+| streaming max diff, CPU | 4.62e-6 | 2.83e-7 | 1.3e-6 | 4.02e-7 |
+| selection score | 0.1320995 | 0.1320995 | 0.1490273 | 0.1490276 |
+| all gates | FAIL | pass | pass | pass |
+
+Offline audio against the earlier renders (`listen-3ch`, `listen-2ch`, full takes):
+largest sample difference 8.6e-5 (3ch, take 037) and 1.9e-5 (2ch); difference energy at
+least 84 dB below the signal on every take. The earlier renders were not replaced.
+
+**Limits:** the passing 3ch result is post hoc on the same development data. float64
+makes the seed error much smaller; it is not a proof that no weights or inputs can
+amplify it past the tolerance. TorchScript was checked with torch 2.15 only, not
+libtorch 2.3.0 or nn.ar. A CUDA training step (batch 4, 20 s segments) takes about
+0.18 s instead of 0.008 s in this measurement.
