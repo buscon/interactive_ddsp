@@ -29,3 +29,10 @@ Exceptions: none for training/eval decisions. Pure formatting/typo fixes may ski
   verification tie-breaker → `claude-agent/sonnet`; **plans & results review → `claude-agent/opus`**.
 - `/orchestrate` and `/orchestrate-git`: always show the task breakdown table
   (task, agent, model ID, file ownership) at the plan gate before approval.
+
+## Listening-file generation rule (user requirement, added 2026-12-22)
+
+- Every generated audio set uses the same naming and folder pattern, scenario order and time
+  windows, so that sets can be compared directly.
+- Include all interaction scenarios, with all OSC streams and sounds, both together and each
+  one alone (separated).

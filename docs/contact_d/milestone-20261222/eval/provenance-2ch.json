@@ -1,0 +1,737 @@
+{
+  "status": "ALL GATES PASSED",
+  "caveat": "Synthetic development data (validation takes used for checkpoint selection). Offline render, not live. Not held-out and not perceptual evidence.",
+  "render_git": {
+    "commit": "7779ec44f06534d76b2f201011f30659956ad807",
+    "dirty": false
+  },
+  "variant": "2ch",
+  "control_names": [
+    "proximity",
+    "valid"
+  ],
+  "checkpoint": {
+    "sha256": "36a2eaabb6ef37e1d814f25a1928cfd10c3ac41812d84417067299880aff7610",
+    "git_commit": "7779ec44f06534d76b2f201011f30659956ad807",
+    "step": 19000,
+    "seed": 0,
+    "selection_score": 0.1490273054617133
+  },
+  "offline": true,
+  "live": false,
+  "audio_format": "mono 48 kHz FLOAT, unnormalized, gain 1.0",
+  "files": [
+    {
+      "file": "contactD_curve_019_target.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.05884770499287492,
+      "rms_dbfs": -24.605409391624345,
+      "peak": 0.38427734375,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "contactD_curve_019_model.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.05991509362709833,
+      "rms_dbfs": -24.449275153808546,
+      "peak": 0.4109572470188141,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "contactD_curve_020_target.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.06005872414569604,
+      "rms_dbfs": -24.42847795901426,
+      "peak": 0.37322998046875,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "contactD_curve_020_model.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.06312295953841245,
+      "rms_dbfs": -23.996252945950562,
+      "peak": 0.5023645758628845,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "contactD_curve_021_target.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.061873513471041884,
+      "rms_dbfs": -24.169904439657643,
+      "peak": 0.26593017578125,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "contactD_curve_021_model.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.061162636784285004,
+      "rms_dbfs": -24.270275999471494,
+      "peak": 0.2658859193325043,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "contactD_curve_022_target.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.06863308432937863,
+      "rms_dbfs": -23.26932967477852,
+      "peak": 0.4129638671875,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "contactD_curve_022_model.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.06871685416401797,
+      "rms_dbfs": -23.258734611731867,
+      "peak": 0.43033841252326965,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "contactD_curve_023_target.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.06621851258095796,
+      "rms_dbfs": -23.580411574408473,
+      "peak": 0.4439697265625,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "contactD_curve_023_model.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.06774662629790805,
+      "rms_dbfs": -23.382246545361504,
+      "peak": 0.401040256023407,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "contactD_curve_024_target.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.06673030808605183,
+      "rms_dbfs": -23.513537401152295,
+      "peak": 0.26275634765625,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "contactD_curve_024_model.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.06814849928708246,
+      "rms_dbfs": -23.33087406834408,
+      "peak": 0.2980836033821106,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "contactD_curve_033_target.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.06331171778848524,
+      "rms_dbfs": -23.970318058763613,
+      "peak": 0.280059814453125,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "contactD_curve_033_model.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.06256161276919708,
+      "rms_dbfs": -24.07384128344792,
+      "peak": 0.2729150950908661,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "contactD_curve_034_target.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.0638929156311351,
+      "rms_dbfs": -23.89094586433434,
+      "peak": 0.414093017578125,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "contactD_curve_034_model.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.06415039825493987,
+      "rms_dbfs": -23.85601286235599,
+      "peak": 0.39514225721359253,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "contactD_curve_037_target.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.0735585290797481,
+      "rms_dbfs": -22.667339275176133,
+      "peak": 0.4478759765625,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "contactD_curve_037_model.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.07042055646108576,
+      "rms_dbfs": -23.046010949410952,
+      "peak": 0.46649548411369324,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "contactD_curve_038_target.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.07268622575401867,
+      "rms_dbfs": -22.770957627605142,
+      "peak": 0.457061767578125,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "contactD_curve_038_model.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.07042509151730172,
+      "rms_dbfs": -23.045451599535774,
+      "peak": 0.3629429340362549,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "contactD_curve_053_target.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.07039748854953169,
+      "rms_dbfs": -23.04885668321895,
+      "peak": 0.424835205078125,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "contactD_curve_053_model.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.0676821730945306,
+      "rms_dbfs": -23.390514114093342,
+      "peak": 0.4222245216369629,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "contactD_curve_054_target.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.0708441353604768,
+      "rms_dbfs": -22.993921916376372,
+      "peak": 0.424835205078125,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "contactD_curve_054_model.wav",
+      "gain": 1.0,
+      "samples": 960000,
+      "rms": 0.06838225646354444,
+      "rms_dbfs": -23.301131450871146,
+      "peak": 0.4222245216369629,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "excerpt_gong_strikes_contactD_curve_038_target.wav",
+      "gain": 1.0,
+      "samples": 240000,
+      "rms": 0.09543388088829886,
+      "rms_dbfs": -20.405948298246738,
+      "peak": 0.457061767578125,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "excerpt_gong_strikes_contactD_curve_038_model.wav",
+      "gain": 1.0,
+      "samples": 240000,
+      "rms": 0.09444328219881121,
+      "rms_dbfs": -20.496578564847432,
+      "peak": 0.3629429340362549,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "excerpt_pause_dropout_contactD_curve_023_target.wav",
+      "gain": 1.0,
+      "samples": 240000,
+      "rms": 0.06801143834215438,
+      "rms_dbfs": -23.34836080730951,
+      "peak": 0.279052734375,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "excerpt_pause_dropout_contactD_curve_023_model.wav",
+      "gain": 1.0,
+      "samples": 240000,
+      "rms": 0.06727983894761522,
+      "rms_dbfs": -23.44230113619032,
+      "peak": 0.2931351959705353,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "excerpt_movement_contactD_curve_021_target.wav",
+      "gain": 1.0,
+      "samples": 240000,
+      "rms": 0.059137257040691706,
+      "rms_dbfs": -24.56277646387409,
+      "peak": 0.207244873046875,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "excerpt_movement_contactD_curve_021_model.wav",
+      "gain": 1.0,
+      "samples": 240000,
+      "rms": 0.059322024314743454,
+      "rms_dbfs": -24.535680749055704,
+      "peak": 0.22023344039916992,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "excerpt_sustained_hold_contactD_curve_033_target.wav",
+      "gain": 1.0,
+      "samples": 240000,
+      "rms": 0.05788311520044502,
+      "rms_dbfs": -24.748962074226377,
+      "peak": 0.165283203125,
+      "samples_above_full_scale": 0
+    },
+    {
+      "file": "excerpt_sustained_hold_contactD_curve_033_model.wav",
+      "gain": 1.0,
+      "samples": 240000,
+      "rms": 0.05614739663719629,
+      "rms_dbfs": -25.013407513717883,
+      "peak": 0.15963807702064514,
+      "samples_above_full_scale": 0
+    }
+  ],
+  "evaluation": {
+    "schema": "contact_d_eval_v1",
+    "variant": "2ch",
+    "device": "cuda",
+    "evidence_scope": "synthetic development data, offline; not live, not perceptual, not held-out",
+    "passed": true,
+    "gates": {
+      "finite_non_silent": {
+        "pass": true,
+        "takes": [
+          {
+            "take_id": "contactD_curve_019",
+            "finite": true,
+            "rms_dbfs": -24.449275153808546,
+            "required_dbfs": -36.60540939162435,
+            "pass": true
+          },
+          {
+            "take_id": "contactD_curve_020",
+            "finite": true,
+            "rms_dbfs": -23.996252945950562,
+            "required_dbfs": -36.42847795901426,
+            "pass": true
+          },
+          {
+            "take_id": "contactD_curve_021",
+            "finite": true,
+            "rms_dbfs": -24.270275999471494,
+            "required_dbfs": -36.16990443965764,
+            "pass": true
+          },
+          {
+            "take_id": "contactD_curve_022",
+            "finite": true,
+            "rms_dbfs": -23.258734611731867,
+            "required_dbfs": -35.26932967477852,
+            "pass": true
+          },
+          {
+            "take_id": "contactD_curve_023",
+            "finite": true,
+            "rms_dbfs": -23.382246545361504,
+            "required_dbfs": -35.58041157440847,
+            "pass": true
+          },
+          {
+            "take_id": "contactD_curve_024",
+            "finite": true,
+            "rms_dbfs": -23.33087406834408,
+            "required_dbfs": -35.51353740115229,
+            "pass": true
+          },
+          {
+            "take_id": "contactD_curve_033",
+            "finite": true,
+            "rms_dbfs": -24.07384128344792,
+            "required_dbfs": -35.97031805876361,
+            "pass": true
+          },
+          {
+            "take_id": "contactD_curve_034",
+            "finite": true,
+            "rms_dbfs": -23.85601286235599,
+            "required_dbfs": -35.89094586433434,
+            "pass": true
+          },
+          {
+            "take_id": "contactD_curve_037",
+            "finite": true,
+            "rms_dbfs": -23.046010949410952,
+            "required_dbfs": -34.66733927517613,
+            "pass": true
+          },
+          {
+            "take_id": "contactD_curve_038",
+            "finite": true,
+            "rms_dbfs": -23.045451599535774,
+            "required_dbfs": -34.77095762760514,
+            "pass": true
+          },
+          {
+            "take_id": "contactD_curve_053",
+            "finite": true,
+            "rms_dbfs": -23.390514114093342,
+            "required_dbfs": -35.04885668321895,
+            "pass": true
+          },
+          {
+            "take_id": "contactD_curve_054",
+            "finite": true,
+            "rms_dbfs": -23.301131450871146,
+            "required_dbfs": -34.99392191637637,
+            "pass": true
+          }
+        ]
+      },
+      "pause": {
+        "pass": true,
+        "target_pause_fraction": 0.009833333333333333,
+        "both_paused_fraction": 0.00925,
+        "pause_recall": 0.940677966101695,
+        "false_pause_fraction": 0.0,
+        "model_level_on_both_paused_dbfs": -110.62971480801528,
+        "target_level_on_both_paused_dbfs": -154.54031306608235
+      },
+      "control_responsiveness": {
+        "pass": true,
+        "interventions": {
+          "time_shifted": {
+            "pass": true,
+            "aligned_score": 0.1490273054617133,
+            "other_score": 0.5052203179537645,
+            "relative_gain": 0.7050251144583786,
+            "takes_better": 12,
+            "takes_required": 10
+          },
+          "fixed": {
+            "pass": true,
+            "aligned_score": 0.1490273054617133,
+            "other_score": 0.36869448631600865,
+            "relative_gain": 0.5957973037492572,
+            "takes_better": 12,
+            "takes_required": 10
+          },
+          "donor": {
+            "pass": true,
+            "aligned_score": 0.1490273054617133,
+            "other_score": 0.4676728315083711,
+            "relative_gain": 0.681342820404897,
+            "takes_better": 12,
+            "takes_required": 10
+          }
+        }
+      },
+      "streaming_equals_offline": {
+        "pass": true,
+        "max_abs_diff": {
+          "cpu": 1.3317912817001343e-06,
+          "cuda": 7.487833499908447e-07
+        },
+        "chunk_frames": [
+          1,
+          3,
+          10,
+          50,
+          137
+        ]
+      },
+      "beats_mean_spectrum_baseline": {
+        "pass": true,
+        "aligned_score": 0.1490273054617133,
+        "other_score": 0.7216416151699404,
+        "relative_gain": 0.7934884819154746,
+        "takes_better": 12,
+        "takes_required": 10
+      }
+    },
+    "selection_score": 0.1490273054617133,
+    "per_take": [
+      {
+        "take_id": "contactD_curve_019",
+        "score": 0.16488079414953757,
+        "corr_20ms": 0.8685807047652605,
+        "mae_db_20ms": 2.835267859793603,
+        "range_db_20ms": 119.80523074901723,
+        "both_paused_fraction_20ms": 0.02,
+        "constant_mean_baseline_mae_db_20ms": 6.478682402584441,
+        "corr_50ms": 0.8691981066911644,
+        "mae_db_50ms": 2.4691545456056105,
+        "range_db_50ms": 109.7340306681655,
+        "both_paused_fraction_50ms": 0.0175,
+        "constant_mean_baseline_mae_db_50ms": 6.314986417690947,
+        "highpass_1250_dbfs": -46.65343208132388
+      },
+      {
+        "take_id": "contactD_curve_020",
+        "score": 0.14567554662016394,
+        "corr_20ms": 0.9824663526309867,
+        "mae_db_20ms": 1.2640510348455791,
+        "range_db_20ms": 119.69961005842889,
+        "both_paused_fraction_20ms": 0.005,
+        "constant_mean_baseline_mae_db_20ms": 2.75736918675941,
+        "corr_50ms": 0.988680477207768,
+        "mae_db_50ms": 0.9341689389235133,
+        "range_db_50ms": 109.67938330016746,
+        "both_paused_fraction_50ms": 0.005,
+        "constant_mean_baseline_mae_db_50ms": 2.517872388154623,
+        "highpass_1250_dbfs": -45.98653062174996
+      },
+      {
+        "take_id": "contactD_curve_021",
+        "score": 0.080083828156985,
+        "corr_20ms": 0.986581022492661,
+        "mae_db_20ms": 1.1046684490006555,
+        "range_db_20ms": 114.62121448253194,
+        "both_paused_fraction_20ms": 0.005,
+        "constant_mean_baseline_mae_db_20ms": 2.247755673797395,
+        "corr_50ms": 0.9949890658766858,
+        "mae_db_50ms": 0.7021390068954383,
+        "range_db_50ms": 105.15047806431126,
+        "both_paused_fraction_50ms": 0.005,
+        "constant_mean_baseline_mae_db_50ms": 1.898006600303291,
+        "highpass_1250_dbfs": -71.80854271699314
+      },
+      {
+        "take_id": "contactD_curve_022",
+        "score": 0.18394262139636766,
+        "corr_20ms": 0.9700463260391372,
+        "mae_db_20ms": 1.0414657816556623,
+        "range_db_20ms": 118.61617703356944,
+        "both_paused_fraction_20ms": 0.002,
+        "constant_mean_baseline_mae_db_20ms": 2.734195637663426,
+        "corr_50ms": 0.9823876068427985,
+        "mae_db_50ms": 0.7212146677023705,
+        "range_db_50ms": 108.91717384871617,
+        "both_paused_fraction_50ms": 0.0025,
+        "constant_mean_baseline_mae_db_50ms": 2.648139770079055,
+        "highpass_1250_dbfs": -43.800700312320615
+      },
+      {
+        "take_id": "contactD_curve_023",
+        "score": 0.2580758945636846,
+        "corr_20ms": 0.9895217313747732,
+        "mae_db_20ms": 3.0253566085279755,
+        "range_db_20ms": 118.7301313202195,
+        "both_paused_fraction_20ms": 0.04,
+        "constant_mean_baseline_mae_db_20ms": 9.838904435247912,
+        "corr_50ms": 0.9898749166012284,
+        "mae_db_50ms": 2.753957146253463,
+        "range_db_50ms": 108.43698784528839,
+        "both_paused_fraction_50ms": 0.04,
+        "constant_mean_baseline_mae_db_50ms": 9.635299183115022,
+        "highpass_1250_dbfs": -46.92996086147257
+      },
+      {
+        "take_id": "contactD_curve_024",
+        "score": 0.0869491987844764,
+        "corr_20ms": 0.9833426678696224,
+        "mae_db_20ms": 1.2093860534440615,
+        "range_db_20ms": 115.16510287504991,
+        "both_paused_fraction_20ms": 0.005,
+        "constant_mean_baseline_mae_db_20ms": 2.132835099963591,
+        "corr_50ms": 0.9892990967733732,
+        "mae_db_50ms": 0.935087756802788,
+        "range_db_50ms": 105.60304109313287,
+        "both_paused_fraction_50ms": 0.005,
+        "constant_mean_baseline_mae_db_50ms": 1.8496082601755064,
+        "highpass_1250_dbfs": -68.62385387603001
+      },
+      {
+        "take_id": "contactD_curve_033",
+        "score": 0.07517647185125234,
+        "corr_20ms": 0.9883163980398117,
+        "mae_db_20ms": 1.0983861888965394,
+        "range_db_20ms": 114.74861312931878,
+        "both_paused_fraction_20ms": 0.007,
+        "constant_mean_baseline_mae_db_20ms": 2.7023728069046693,
+        "corr_50ms": 0.9938357363583921,
+        "mae_db_50ms": 0.763791624954736,
+        "range_db_50ms": 104.74714803967584,
+        "both_paused_fraction_50ms": 0.0075,
+        "constant_mean_baseline_mae_db_50ms": 2.5195632193748825,
+        "highpass_1250_dbfs": -70.20723555572927
+      },
+      {
+        "take_id": "contactD_curve_034",
+        "score": 0.1266384601904658,
+        "corr_20ms": 0.9850236451591848,
+        "mae_db_20ms": 1.146859987119636,
+        "range_db_20ms": 118.70481915753423,
+        "both_paused_fraction_20ms": 0.007,
+        "constant_mean_baseline_mae_db_20ms": 2.835606399136887,
+        "corr_50ms": 0.9906261077805398,
+        "mae_db_50ms": 0.8164423315689526,
+        "range_db_50ms": 109.03165364635885,
+        "both_paused_fraction_50ms": 0.0075,
+        "constant_mean_baseline_mae_db_50ms": 2.6165398921651417,
+        "highpass_1250_dbfs": -45.972840058474375
+      },
+      {
+        "take_id": "contactD_curve_037",
+        "score": 0.14960995177593178,
+        "corr_20ms": 0.977324092126103,
+        "mae_db_20ms": 1.231609854055906,
+        "range_db_20ms": 119.72668013055684,
+        "both_paused_fraction_20ms": 0.005,
+        "constant_mean_baseline_mae_db_20ms": 2.857616148486824,
+        "corr_50ms": 0.9801089724581756,
+        "mae_db_50ms": 1.1038191424151633,
+        "range_db_50ms": 108.97469753522326,
+        "both_paused_fraction_50ms": 0.005,
+        "constant_mean_baseline_mae_db_50ms": 2.74522663073378,
+        "highpass_1250_dbfs": -46.023847205685904
+      },
+      {
+        "take_id": "contactD_curve_038",
+        "score": 0.22164190458548383,
+        "corr_20ms": 0.9727721850891363,
+        "mae_db_20ms": 1.362526993332961,
+        "range_db_20ms": 119.02995750121109,
+        "both_paused_fraction_20ms": 0.005,
+        "constant_mean_baseline_mae_db_20ms": 2.7512711438381356,
+        "corr_50ms": 0.975889797398657,
+        "mae_db_50ms": 1.2411038117936386,
+        "range_db_50ms": 108.82269954967013,
+        "both_paused_fraction_50ms": 0.005,
+        "constant_mean_baseline_mae_db_50ms": 2.6012712735484853,
+        "highpass_1250_dbfs": -45.871307614221635
+      },
+      {
+        "take_id": "contactD_curve_053",
+        "score": 0.12842649404345674,
+        "corr_20ms": 0.9887289444875818,
+        "mae_db_20ms": 0.9573720770557133,
+        "range_db_20ms": 118.99012967454135,
+        "both_paused_fraction_20ms": 0.005,
+        "constant_mean_baseline_mae_db_20ms": 2.623574810650748,
+        "corr_50ms": 0.9934097875918546,
+        "mae_db_50ms": 0.7228300206768707,
+        "range_db_50ms": 109.1226152082973,
+        "both_paused_fraction_50ms": 0.005,
+        "constant_mean_baseline_mae_db_50ms": 2.3933342822252843,
+        "highpass_1250_dbfs": -46.1668713810128
+      },
+      {
+        "take_id": "contactD_curve_054",
+        "score": 0.1672264994227544,
+        "corr_20ms": 0.9880122796111238,
+        "mae_db_20ms": 1.0327923029735753,
+        "range_db_20ms": 118.99012967454135,
+        "both_paused_fraction_20ms": 0.005,
+        "constant_mean_baseline_mae_db_20ms": 2.9440371142467656,
+        "corr_50ms": 0.9941696414395291,
+        "mae_db_50ms": 0.7266209296677795,
+        "range_db_50ms": 109.1226152082973,
+        "both_paused_fraction_50ms": 0.005,
+        "constant_mean_baseline_mae_db_50ms": 2.7984886414368906,
+        "highpass_1250_dbfs": -44.00035457992044
+      }
+    ],
+    "informative": {},
+    "pilot_comparison": {
+      "note": "one take, descriptive only, no significance claim",
+      "pilot_sha256": "ab1e4a05d7a6185c37fde0a5b2bdb35c42708f72d27ec753c4eefb5daf4c445c",
+      "values": {
+        "corr_20ms": {
+          "pilot": 0.9170161632972018,
+          "candidate": 0.8685807047652605
+        },
+        "corr_50ms": {
+          "pilot": 0.9206030737191591,
+          "candidate": 0.8691981066911644
+        },
+        "mae_db_20ms": {
+          "pilot": 4.29952026063214,
+          "candidate": 2.835267859793603
+        },
+        "mae_db_50ms": {
+          "pilot": 4.021522441892537,
+          "candidate": 2.4691545456056105
+        },
+        "both_paused_fraction_20ms": {
+          "pilot": 0.0,
+          "candidate": 0.02
+        },
+        "range_db_50ms": {
+          "pilot": 30.345907888280763,
+          "candidate": 109.7340306681655
+        },
+        "highpass_1250_dbfs": {
+          "pilot": -78.39502766309978,
+          "candidate": -46.65343208132388
+        }
+      }
+    },
+    "thresholds": {
+      "silence_floor_dbfs": -60.0,
+      "max_level_drop_db": 12.0,
+      "pause_dbfs": -60.0,
+      "min_pause_recall": 0.5,
+      "max_false_pause": 0.1,
+      "control_min_relative_gain": 0.05,
+      "baseline_min_relative_gain": 0.1,
+      "min_takes_better": 10,
+      "streaming_max_abs_diff": 1e-05
+    },
+    "listening_excerpts": [
+      {
+        "category": "gong_strikes",
+        "take_id": "contactD_curve_038",
+        "start_frame": 700,
+        "frames": 500,
+        "rule_value": 2.0
+      },
+      {
+        "category": "pause_dropout",
+        "take_id": "contactD_curve_023",
+        "start_frame": 0,
+        "frames": 500,
+        "rule_value": 0.18
+      },
+      {
+        "category": "movement",
+        "take_id": "contactD_curve_021",
+        "start_frame": 0,
+        "frames": 500,
+        "rule_value": 0.45042937994003296
+      },
+      {
+        "category": "sustained_hold",
+        "take_id": "contactD_curve_033",
+        "start_frame": 1200,
+        "frames": 500,
+        "rule_value": 203.70229257942137
+      }
+    ],
+    "checkpoint": {
+      "sha256": "36a2eaabb6ef37e1d814f25a1928cfd10c3ac41812d84417067299880aff7610",
+      "git_commit": "7779ec44f06534d76b2f201011f30659956ad807",
+      "step": 19000,
+      "seed": 0,
+      "selection_score": 0.1490273054617133
+    }
+  }
+}
