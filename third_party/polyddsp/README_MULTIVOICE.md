@@ -129,6 +129,30 @@ listed nowhere are ignored.
 Any folder or file path containing a folder called `test`, or the reserved id
 `830737`, is refused.
 
+### `phases.json` (only whisperingCanopy)
+
+This sound has slow movements (LFOs) and three slightly detuned tones that beat
+against each other. They run freely, so the same controls give a different result
+depending on when a recording was started. If the model starts them at the wrong
+point, even a perfect model scores badly. This file gives the starting points:
+
+```json
+{"sound": "01_canopy",
+ "takes": {"01_canopy_curve_001":
+   {"origin_s": 16.2, "theta": 3.4, "vibrato": 2.1, "harmonic": 0.6}}}
+```
+
+All values hold at the first sample of the audio file. `origin_s`: seconds since
+the 0.1, 0.05 and 0.03 Hz LFOs were all at phase 0 (they repeat together every
+100 s; the 0.05 Hz one is the panning, so it can be read from left and right).
+The others are phases in radians: `theta` of the 1.01 x root tone relative to the
+root tone (the 0.99 x tone has minus that), `vibrato` and `harmonic` of the two
+vibrato LFOs. Every train and val take needs an entry. Do not set the val entries
+from val audio, or the val score is no longer a fair test. Without the file
+training still runs, with a warning.
+
+In live use (nn.ar) everything starts at phase 0, like the original patch.
+
 ## Train
 
 ```bash
@@ -167,6 +191,10 @@ are moved earlier to remove the delay of the sound's limiter.
 the losses (`val_loss` and its three parts) and the errors; `loudness_corr` is
 best at 1. The noise part depends on the device, so compare numbers computed on
 the same kind of device. Timing numbers are `NaN` if no touch could be measured.
+
+For whisperingCanopy, `scripts/canopy_gates.py` measures more: loudness, movement
+in long holds, onsets and, with `--patch`, a comparison with the original patch
+rendered offline (needs SuperCollider and the patch file, which is not published).
 
 ## Use it in SuperCollider
 

@@ -17,6 +17,9 @@ Files written to ``--out-dir``:
   validation loss), ``last.pt``
 * ``val_renders/``     wav files; ``*_matched.wav`` are scaled to the recording's RMS
 
+If the data folder has a ``phases.json`` (whisperingCanopy), crops and val takes
+start with the recording's oscillator and LFO phases; the phases are fixed data.
+
 Stops on any non-finite value, or when validation loss rises 3 checks in a row.
 Test takes and the held-out recording are never read.
 """
@@ -33,7 +36,9 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from polyddsp.data_v7 import SR, history_state, list_takes, load_take, rising_edges
+from polyddsp.data_v7 import (
+    SR, attach_oscillators, history_state, list_takes, load_take, read_phases,
+    rising_edges)
 from polyddsp.model.multivoice import (
     FRAME_HOP, STEMS, FrontendState, SentireMultiVoiceDDSP, stem_losses)
 
@@ -83,26 +88,53 @@ def load_takes(cfg, split, data_root=None):
           "delays": cfg.get("delays")}
     if split == "val":
         kw["skip_s"] = 0.0
-    return [load_take(a, j, **kw) for a, j, _ in list_takes(root, split=split)]
+    phases = read_phases(root, kw["sound"])
+    if phases is None:
+        if kw["sound"] == "whisperingCanopy":
+            print(f"WARNING: no phases.json in {root}: the model's LFOs will not be in "
+                  "step with the recording", flush=True)
+        return [load_take(a, j, **kw) for a, j, _ in list_takes(root, split=split)]
+    model, takes = build_model(cfg["model"]), []
+    for a, j, _ in list_takes(root, split=split):
+        if a.stem not in phases:
+            raise ValueError(f"no entry for {a.stem} in {root}/phases.json")
+        take = load_take(a, j, phases=phases[a.stem], **kw)
+        attach_oscillators(take, model)
+        takes.append(take)
+    return takes
 
 
 def make_batch(takes, batch_size, envelope, *, window_s=WINDOW_S, sr=SR,
                device="cpu", rng=random):
-    """Returns (controls dict, targets dict, FrontendState), all (B, ...)."""
+    """Returns (controls dict, targets dict, FrontendState), all (B, ...). For
+    takes with oscillator tracks the controls also hold ``osc``, see ``render_crops``."""
     n = int(window_s * sr) // FRAME_HOP * FRAME_HOP
     usable = [t for t in takes if len(t["mix"]) >= n]
     if not usable:
         raise ValueError(f"no take is at least {window_s} s long")
-    crops, states = [], []
+    crops, states, osc = [], [], []
     for _ in range(batch_size):
         take = rng.choice(usable)
         start = rng.randint(0, (len(take["mix"]) - n) // FRAME_HOP) * FRAME_HOP
         crops.append({k: take[k][start:start + n] for k in CONTROLS + STEMS})
         states.append(history_state(take, start, envelope))
+        if "osc" in take:
+            osc.append([x[start // FRAME_HOP] for x in take["osc"]])
     batch = {k: torch.from_numpy(np.stack([c[k] for c in crops])).to(device)
              for k in CONTROLS + STEMS}
     state = FrontendState(*[torch.cat(parts).to(device) for parts in zip(*states)])
-    return ({k: batch[k] for k in CONTROLS}, {k: batch[k] for k in STEMS}, state)
+    controls = {k: batch[k] for k in CONTROLS}
+    if osc:
+        controls["osc"] = [torch.stack(parts).to(device) for parts in zip(*osc)]
+    return controls, {k: batch[k] for k in STEMS}, state
+
+
+def render_crops(model, x, state, *, oracle=False):
+    """(mix, continuous, touch) of a batch from ``make_batch``."""
+    controls = [x[k] for k in CONTROLS]
+    if "osc" not in x:
+        return model(*controls, state, oracle=oracle)
+    return model.stream(*controls, model.aligned_state(state, *x["osc"]), None, oracle)[:3]
 
 
 # ---------------------------------------------------------------------------
@@ -110,13 +142,17 @@ def make_batch(takes, batch_size, envelope, *, window_s=WINDOW_S, sr=SR,
 # ---------------------------------------------------------------------------
 
 @torch.no_grad()
-def render_take(model, take, device, *, oracle=False, chunk_s=10.0):
+def render_take(model, take, device, *, oracle=False, chunk_s=10.0, aligned=True):
     """Render a whole take from its first sample, in chunks with carried state.
-    Returns {stem: (n,) tensor}."""
+    Returns {stem: (n,) tensor}. ``aligned``: start with the recorded phases if the
+    take has them; otherwise all oscillators start at phase 0, as in live use."""
     n = len(take["gate"]) // FRAME_HOP * FRAME_HOP
     chunk = int(chunk_s * SR) // FRAME_HOP * FRAME_HOP
     x = {k: torch.from_numpy(take[k][:n]).to(device).unsqueeze(0) for k in CONTROLS}
     state = model.initial_stream_state(1, torch.device(device))
+    if aligned and "osc" in take:
+        state = model.aligned_state(
+            state.frontend, *[v[:1].to(device) for v in take["osc"]])
     parts = []
     for i in range(0, n, chunk):
         *audio, state = model.stream(
@@ -295,7 +331,7 @@ def train(cfg_path, *, steps, out_dir, batch_size=4, device=None, seed=0,
             group["lr"] = lr
         x, tgt, state = make_batch(takes, batch_size, envelope, device=device)
         opt.zero_grad()
-        pred = model(x["root_hz"], x["sensor"], x["gate"], state)
+        pred = render_crops(model, x, state)
         per = stem_losses(pred, tgt, fft_sizes=fft_sizes, skip=preroll)
         loss = sum(stem_weights[k] * per[k] for k in STEMS)
         if not torch.isfinite(loss):

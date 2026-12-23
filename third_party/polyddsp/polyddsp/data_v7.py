@@ -30,6 +30,11 @@ mossAndMist 0 / 0. The loader moves each target that much earlier and rebuilds
 the mix as shifted continuous + shifted touch. The unshifted pre-FX mix (ch2/3)
 is kept as ``mix_recorded``. (forestPad's post-limiter gain
 ``proximity.lag(0.2)`` moves with the continuous stem; it is slow.)
+
+``phases.json`` (optional, whisperingCanopy only) lists for every train and val
+take the phases of the patch's free-running oscillators at the first sample of
+the file; see README_MULTIVOICE.md. With it, crops and whole takes are rendered in
+step with the recording. It is data, never fitted here.
 """
 from __future__ import annotations
 
@@ -161,12 +166,35 @@ def list_takes(data_root, split="train"):
     return takes
 
 
+def read_phases(data_root, sound):
+    """``{take name: entry}`` from ``phases.json``, or None if there is no file."""
+    path = Path(data_root) / "phases.json"
+    if not path.is_file():
+        return None
+    raw = json.loads(path.read_text())
+    patch = make_sound(sound).patch_stem
+    if raw.get("sound") != patch:
+        raise ValueError(f"{path} is for {raw.get('sound')}, not {patch}")
+    return raw["takes"]
+
+
+def attach_oscillators(take, model):
+    """Add the oscillator state before every frame (``take["osc"]``) to a take
+    loaded with ``phases``. ``model``: any CPU model of the sound; its weights do
+    not matter."""
+    lfos, partials = take["start_phases"]
+    x = [torch.from_numpy(take[k])[None] for k in ("root_hz", "sensor", "gate")]
+    take["osc"] = model.oscillator_tracks(
+        *x, history_state(take, 0, model.envelope), torch.tensor(lfos, dtype=torch.float64),
+        torch.tensor(partials, dtype=torch.float64))
+
+
 def load_take(aiff_path, json_path=None, *, skip_s=SKIP_S, sr=SR,
-              sound="forestPad", delays=None):
+              sound="forestPad", delays=None, phases=None):
     """Load one take; returns a dict of float32 arrays starting at skip_s.
 
     ``delays``: ``{"continuous": samples, "touch": samples}`` from the config.
-    Only forestPad has a default.
+    Only forestPad has a default. ``phases``: this take's entry of ``phases.json``.
     """
     import soundfile as sf
 
@@ -202,6 +230,9 @@ def load_take(aiff_path, json_path=None, *, skip_s=SKIP_S, sr=SR,
     if audio.shape[1] != N_CHANNELS:
         raise ValueError(f"AIFF has {audio.shape[1]} channels, expected {N_CHANNELS}")
     skip = int(round(skip_s * sr))
+    start_phases = None
+    if phases is not None:
+        start_phases = spec.start_phases(phases, audio[:skip, CH_ROOT], audio[:skip, CH_TIMER])
     audio = audio[skip:]
     resid = audio[:, [CH_PRE_L, CH_PRE_R]] - audio[:, [CH_CONT_L, CH_CONT_R]] \
         - audio[:, [CH_TOUCH_L, CH_TOUCH_R]]
@@ -213,7 +244,7 @@ def load_take(aiff_path, json_path=None, *, skip_s=SKIP_S, sr=SR,
     n = len(audio) - max(dc, dt)
     continuous = mono(CH_CONT_L, CH_CONT_R)[dc:dc + n]
     touch = mono(CH_TOUCH_L, CH_TOUCH_R)[dt:dt + n]
-    return {
+    out = {
         "mix": continuous + touch,                    # aligned training target
         "continuous": continuous,
         "touch": touch,
@@ -227,6 +258,9 @@ def load_take(aiff_path, json_path=None, *, skip_s=SKIP_S, sr=SR,
         "path": str(aiff_path),
         "sound": sound,
     }
+    if start_phases is not None:
+        out["start_phases"] = start_phases
+    return out
 
 
 def rising_edges(gate):

@@ -229,6 +229,20 @@ def test_reset_equals_a_fresh_instance(forest, variant):
     assert torch.equal(*out) and out[0].any()
 
 
+def test_reset_returns_canopy_to_phase_zero(tmp_path):
+    config = small_config(tmp_path, "whisperingCanopy")
+    export_checkpoint(random_checkpoint(tmp_path, config),
+                      yaml.safe_load(config.read_text())["model"], tmp_path / "m.ts")
+    m, x = load(nonoise_path(tmp_path / "m.ts")), parity.make_controls(1.0, seed=3)
+    assert m.s_aux.shape == (1, 20)
+    assert not m.s_aux.any() and not m.s_phase.any()
+    first = parity.run_ts(m, x, 500)
+    assert m.s_aux.any() and m.s_phase.any()
+    m.set_reset(1.0)
+    assert not m.s_aux.any() and not m.s_phase.any()
+    assert torch.equal(parity.run_ts(m, x, 500), first) and first.any()
+
+
 def test_bad_input_values_do_not_stay_in_the_state(forest):
     m = load(forest[1])
     bad = parity.make_controls(0.5)[:, :512].clone()

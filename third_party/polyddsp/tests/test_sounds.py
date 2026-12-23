@@ -150,12 +150,13 @@ class TestSpecs:
             *[torch.tensor([[v]]) for v in (p, t, 0.0, l0, l1)])]
         assert mult[:, 0].tolist() == pytest.approx(
             [1, 1.01, 0.99, 2.5 * shift, 1.5 * shift, 1.01, 1.02 * 1.01, 1.015], rel=1e-6)
-        layer = (l0 + l1) * 0.2 * p
+        pan = math.sqrt(0.5)                       # Pan2; mono = 0.5 (L + R)
+        layer = pan * (l0 + l1) * 0.2 * p
         assert nominal[:, 0].tolist() == pytest.approx(
-            [.3 * layer] * 3 + [.2 * layer] * 2 + [.5, .5, .05], rel=1e-6)
+            [.3 * layer] * 3 + [.2 * layer] * 2 + [.5 * pan, .5 * pan, .1 * pan], rel=1e-6)
         assert depth[0].tolist() == pytest.approx(
-            [3.5, 0.3 * 3.5, 0.005 + 0.095 * 7 / 40], rel=1e-6)
-        assert rate[0].tolist() == pytest.approx([3.1, 0.9 * 3.1, 0.1], rel=1e-6)
+            [3.5, 0.3 * 3.5, 0.005 + 0.095 * 7 / 40, 0.5], rel=1e-6)
+        assert rate[0].tolist() == pytest.approx([3.1, 0.9 * 3.1, 0.1, 0.03], rel=1e-6)
         assert m.sound.env_release == [0.3, 0.5, 0.1]
         assert m.sound.voice_env == [0, 0, 1] and m.sound.noise_env == [2, 2, 2]
 
@@ -357,7 +358,7 @@ class TestModel:
             assert (torch.cat([a, b], dim=1) - w).abs().max() <= 1e-4
         assert whole[1].abs().max() > 1e-3 and whole[2].abs().max() > 1e-3
         assert state.aux.shape == (1, 5 * m.n_lfo) == end.aux.shape
-        assert m.n_lfo == {"whisperingCanopy": 3, "harmonicSwarm": 1}.get(sound, 0)
+        assert m.n_lfo == {"whisperingCanopy": 4, "harmonicSwarm": 1}.get(sound, 0)
         if m.n_lfo:
             diff = (state.aux - end.aux)[:, :m.n_lfo]
             diff = torch.remainder(diff + math.pi, 2 * math.pi) - math.pi
@@ -424,7 +425,7 @@ class TestModel:
             touch = m(torch.full((1, n), 110.0), torch.full((1, n), 0.9), g, oracle=True)[2][0]
         start = kr_onset(100) - 1
         assert touch[: start + 1].abs().max() == 0.0
-        # after 0.31 s only voice 7 (release 0.5 s, level 0.05) is left
+        # after 0.31 s only voice 7 (release 0.5 s, level 0.07 per partial) is left
         assert touch[start + int(.32 * SR): start + int(.40 * SR)].abs().max() < 0.1 * 0.3
         assert touch[start + int(.32 * SR): start + int(.40 * SR)].abs().max() > 1e-4
         assert touch[start + int(.52 * SR):].abs().max() < 1e-6
@@ -546,6 +547,114 @@ class TestData:
                 assert torch.allclose(getattr(crop, name), getattr(full, name)[:, k:],
                                       atol=1e-4), name
             assert torch.allclose(env_crop, env_full[:, start:], atol=1e-5)
+
+
+PHASES = {"origin_s": 37.3, "theta": 1.1, "vibrato": 2.2, "harmonic": 0.4}
+
+
+def canopy_take(folder, skip_s=0.0, phases=PHASES):
+    """A 12 s take: near, then a touch held for 7 s, then two short ones."""
+    import soundfile as sf
+    path, audio = write_take(folder, "whisperingCanopy", n=12 * SR)
+    r, s, g = [x[0].numpy() for x in playing(12 * SR, 130.81)]
+    audio[:, 8], audio[:, 9], audio[:, 10] = s, g, r
+    sf.write(str(path), audio, SR, subtype="FLOAT", format="AIFF")
+    return data_v7.load_take(path, sound="whisperingCanopy", skip_s=skip_s, phases=phases,
+                             delays=config("whisperingCanopy")["delays"])
+
+
+class TestCanopyPhases:
+    @pytest.mark.parametrize("p", (0.1, 0.5, 0.95))
+    def test_filter_gain_is_that_of_the_rlpf_difference_equation(self, p):
+        m = make_model("whisperingCanopy").sound
+        rq = 0.3 + 0.6 * min(max((p - 0.2) / 0.75, 0), 1)
+        base = 200 * 10 ** min(max((p - 0.2) / 0.75, 0), 1)
+        hz = [110.0, 111.1, 108.9, 275.0, 165.0, 220.0, 224.0, 110.0]
+        for lfo in (-0.5, 0.0, 0.5):
+            w0 = 2 * math.pi * base * (1 + lfo) / SR
+            d = math.tan(w0 * rq * 0.5)
+            c = (1 - d) / (1 + d)
+            b1, a0 = (1 + c) * math.cos(w0), (1 + c - (1 + c) * math.cos(w0)) * 0.25
+            z = np.exp(-2j * np.pi * np.array(hz[:5]) / SR)
+            want = np.abs(a0 * (1 + z) ** 2 / (1 - b1 * z + c * z ** 2)).tolist()
+            got = m.filter_gain(torch.tensor([[p]]), torch.tensor(hz).view(1, 8, 1),
+                                torch.tensor([[lfo]]))[0, :, 0].tolist()
+            assert got == pytest.approx(want + [1.0] * 3, rel=1e-4)
+        lfo = torch.linspace(-0.5, 0.5, 101)[None]
+        level = 20 * torch.log10(m.filter_gain(
+            torch.full_like(lfo, p), torch.full((1, 8, 101), 130.81), lfo)[0, 0])
+        swing = float(level.max() - level.min())
+        assert swing > 8.5 if p == 0.1 else swing < 3.0
+
+    def test_other_sounds_have_no_filter_lfo(self):
+        for sound in SOUNDS:
+            assert (make_model(sound).sound.filter_lfo >= 0) == (sound == "whisperingCanopy")
+
+    @pytest.mark.parametrize("second", (0.0, 2.0, 5.2, 7.5))
+    def test_crop_equals_the_same_place_in_the_full_render(self, tmp_path, second):
+        """Oracle: all controls, LFOs and oscillator phases must be in place at the
+        crop start. Two frames of amplitude history are left out."""
+        from polyddsp.train_multivoice import make_batch, render_crops, render_take
+        m = make_model("whisperingCanopy")
+        take = canopy_take(tmp_path)
+        data_v7.attach_oscillators(take, m)
+        full = render_take(m, take, "cpu", oracle=True)
+        frame = int(second * SR) // FRAME_HOP
+
+        class Rng:
+            choice = staticmethod(lambda x: x[0])
+            randint = staticmethod(lambda a, b: frame)
+
+        x, _, state = make_batch([take], 2, m.envelope, window_s=2.0, rng=Rng)
+        with torch.no_grad():
+            crop = render_crops(m, x, state, oracle=True)
+        a, skip = frame * FRAME_HOP, 2 * FRAME_HOP
+        for stem, y in zip(("mix", "continuous", "touch"), crop):
+            want = full[stem][a:a + y.shape[1]]
+            assert (y[1] - want)[skip:].abs().max() <= 2e-4, stem
+        assert full["continuous"][a:a + 2 * SR].abs().max() > 1e-2
+
+    def test_skipping_the_start_of_a_file_keeps_the_phases(self, tmp_path):
+        m = make_model("whisperingCanopy")
+        whole, skipped = canopy_take(tmp_path), canopy_take(tmp_path, skip_s=0.5)
+        for take in (whole, skipped):
+            data_v7.attach_oscillators(take, m)
+        k = SR // 2 // FRAME_HOP
+        lfo = [t["osc"][2][i, :m.n_lfo] for t, i in ((whole, k), (skipped, 0))]
+        beat = [t["osc"][0][i, 1] - t["osc"][0][i, 0] for t, i in ((whole, k), (skipped, 0))]
+        for a, b in (lfo, beat):
+            assert torch.remainder(a - b + math.pi, 2 * math.pi).sub(math.pi).abs().max() < 1e-4
+
+    def test_phases_change_the_render_and_are_optional(self, tmp_path):
+        from polyddsp.train_multivoice import render_take
+        m = make_model("whisperingCanopy")
+        take = canopy_take(tmp_path)
+        data_v7.attach_oscillators(take, m)
+        plain = canopy_take(tmp_path, phases=None)
+        assert "osc" not in plain and "start_phases" not in plain
+        zero = render_take(m, plain, "cpu", oracle=True)["mix"]
+        assert torch.equal(render_take(m, take, "cpu", oracle=True, aligned=False)["mix"], zero)
+        assert (render_take(m, take, "cpu", oracle=True)["mix"] - zero).abs().max() > 1e-2
+
+    def test_live_state_starts_at_phase_zero(self):
+        m = make_model("whisperingCanopy")
+        state = m.initial_stream_state(1, torch.device("cpu"))
+        assert state.aux.shape == (1, 20)
+        assert not state.aux.any() and not state.phase.any()
+
+    def test_phase_file_is_checked(self, tmp_path):
+        from polyddsp.train_multivoice import load_takes
+        write_take(tmp_path, "whisperingCanopy")
+        cfg = config("whisperingCanopy")
+        assert data_v7.read_phases(tmp_path, "whisperingCanopy") is None
+        path = tmp_path / "phases.json"
+        path.write_text(json.dumps({"sound": "01_canopy", "takes": {"take": PHASES}}))
+        assert "osc" in load_takes(cfg, "train", tmp_path)[0]
+        path.write_text(json.dumps({"sound": "01_canopy", "takes": {}}))
+        with pytest.raises(ValueError, match="no entry for take"):
+            load_takes(cfg, "train", tmp_path)
+        with pytest.raises(ValueError, match="is for 01_canopy"):
+            data_v7.read_phases(tmp_path, "harmonicSwarm")
 
 
 # ---------------------------------------------------------------------------
