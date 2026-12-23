@@ -168,6 +168,11 @@ the losses (`val_loss` and its three parts) and the errors; `loudness_corr` is
 best at 1. The noise part depends on the device, so compare numbers computed on
 the same kind of device. Timing numbers are `NaN` if no touch could be measured.
 
+## Use it in SuperCollider
+
+See [docs/NNAR_EXPORT.md](docs/NNAR_EXPORT.md) to export a trained model for
+nn.ar, check it and play it.
+
 ## Adding a new sound
 
 This needs programming and knowledge of the synthesizer program:

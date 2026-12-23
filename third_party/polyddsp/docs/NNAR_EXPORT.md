@@ -54,14 +54,16 @@ This compares the exported file with the Python model, for many block sizes:
 - without noise, no sample may differ by more than 0.0001;
 - with noise and the same random numbers on both sides, the same limit;
 - with different random numbers, the noise level in each octave must agree within
-  1 dB, averaged over 32 runs.
+  1 dB, averaged over 32 runs. This level check uses test controls that never
+  mute the root, and skips octaves quieter than -140 dB.
 
 It takes a few minutes. `--data-root my_data` also uses the controls of your val
 takes, `--report file.json` saves the numbers, and without `--ts` the model is
 exported to a temporary folder first.
 
 If SuperCollider and nn.ar are installed, you can also test the file inside
-SuperCollider's own audio engine. This runs offline and uses no audio device:
+SuperCollider's own audio engine. This runs offline and uses no audio device.
+It only takes files without noise, so noise is not tested inside SuperCollider:
 
 ```bash
 python scripts/check_nnar_scsynth.py --ts runs/forestPad_1/forestPad_nonoise.ts

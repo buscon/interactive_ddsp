@@ -15,6 +15,8 @@ s.waitForBoot {
 		var gate = K2A.ar(MouseButton.kr(0, 1, 0));
 		var sensor = K2A.ar(MouseX.kr(0, 1));
 		var root = Select.ar(PulseCount.ar(gate) % 4, DC.ar([130.81, 146.83, 174.61, 196]));
+		// The root changes about 2 ms before the touch starts, because K2A ramps
+		// the gate and the model delays it. In the recordings both change together.
 		var sig = NN(\ddsp, \forward).ar(
 			[root, sensor, gate],
 			bufferSize: 1024,           // a power of two, at least the audio driver block
