@@ -479,7 +479,7 @@ def write_take(folder, sound, n=3 * SR, split="train", name="take"):
     path = folder / f"{name}.aiff"
     sf.write(str(path), audio, SR, subtype="FLOAT", format="AIFF")
     path.with_suffix(".json").write_text(json.dumps({"split": split}))
-    (folder / "splits.json").write_text(json.dumps({split: [name]}))
+    (folder / "splits.json").write_text(json.dumps({"train": [], "val": [], split: [name]}))
     return path, audio
 
 
