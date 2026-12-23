@@ -23,6 +23,13 @@ model:
   gru_hidden: 256
   mlp_hidden: 256
   mlp_layers: 3
+  # Sustained-touch movements, accepted by ear. Fixed-rate sine LFOs (not
+  # random) that restart at each reset; no weights. See docs/moss-model/04.
+  # The published result was trained with these off; remove the three lines to
+  # train the same way (training with them on is untested).
+  pitch_drift: true
+  noise_flutter: true
+  slow_breathing: true
 loss:
   spectral:
     fft_sizes: [8192, 4096, 2048, 1024, 512, 256, 128, 64]
