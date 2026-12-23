@@ -64,11 +64,44 @@ class TestSplits:
 
     def test_contradictions_refused(self, tmp_path):
         fake_take(tmp_path, "snd_curve_001", '{"split": "test"}')
-        splits(tmp_path, train=["curve_001"])
+        splits(tmp_path, train=["curve_001"], val=[])
         with pytest.raises(ValueError, match="sidecar says"):
             data_v7.list_takes(tmp_path)
-        splits(tmp_path, train=["curve_001"], test=[1])
+        splits(tmp_path, train=["curve_001"], val=[], test=[1])
         with pytest.raises(ValueError, match="both train and test"):
+            data_v7.list_takes(tmp_path)
+
+
+    def test_file_name_entry_matches_only_that_take(self, tmp_path):
+        fake_take(tmp_path, "a_curve_001")
+        fake_take(tmp_path, "b_curve_001", "not json")
+        splits(tmp_path, train=["a_curve_001"], val=[])
+        assert stems(data_v7.list_takes(tmp_path)) == ["a_curve_001"]
+
+    @pytest.mark.parametrize("train,test", [(["a_curve_001"], ["curve_001"]),
+                                            (["curve_001"], ["a_curve_001"])])
+    def test_file_name_and_number_overlap(self, tmp_path, train, test):
+        splits(tmp_path, train=train, val=[], test=test)
+        with pytest.raises(ValueError, match="both train and test"):
+            data_v7.list_takes(tmp_path)
+
+    @pytest.mark.parametrize("split", ["train", "val"])
+    @pytest.mark.parametrize("entry", ["curve_002", "b_curve_001"])
+    def test_entry_without_file(self, tmp_path, split, entry):
+        fake_take(tmp_path, "a_curve_001", "not json")        # nothing is opened
+        lists = {"train": [], "val": [], "test": ["curve_007"]}
+        lists[split] = [entry]
+        splits(tmp_path, **lists)
+        with pytest.raises(FileNotFoundError, match=f"{split} entries .*{entry}"):
+            data_v7.list_takes(tmp_path)
+
+    @pytest.mark.parametrize("lists,message", [
+        ({"train": []}, "missing keys .*val"),
+        ({"val": []}, "missing keys .*train"),
+        ({"train": [], "val": [], "tset": []}, "unknown keys .*tset")])
+    def test_keys(self, tmp_path, lists, message):
+        splits(tmp_path, **lists)
+        with pytest.raises(ValueError, match=message):
             data_v7.list_takes(tmp_path)
 
 

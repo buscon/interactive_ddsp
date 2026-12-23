@@ -120,9 +120,11 @@ present are checked: `sound` must be the patch name of the sound being trained
   open their files: the split is decided from the file name and `splits.json`
   before anything is read. Without `splits.json` they refuse to run.
 
-An entry is either a whole file name without extension, or a curve number
-(`curve_001`, `001` or `1`), which matches every file ending in `_curve_001`.
-Files listed nowhere are ignored.
+An entry is either a curve number (`curve_001`, `001` or `1`), which matches
+every file ending in `curve_001`, or a whole file name without extension, which
+matches only that file. `train` and `val` must be present, `test` is optional and
+no other keys are allowed. Every train and val entry must match a file. Files
+listed nowhere are ignored.
 
 Any folder or file path containing a folder called `test`, or the reserved id
 `830737`, is refused.
@@ -190,6 +192,8 @@ other files in `tests/` belong to the original PolyDDSP code, which has its own,
 much larger list of dependencies (see `README.md`).
 
 The stored reference outputs in `tests/fixtures/reference/` catch unintended
-changes of behaviour. After an intended change, regenerate them with
+changes of behaviour: `moss_baseline.npz` reproduces the outputs of commit
+`6c772803` and `forestpad_unchanged.npz` those of commit `ced920c` (both from the
+original development history, which is not part of this repository). After an intended change, regenerate them with
 `python tests/test_moss_ablation.py` and
 `cd tests && python -c "import numpy as np, test_sounds as t; np.savez_compressed(t.REFERENCE, **t.forestpad_outputs())"`.

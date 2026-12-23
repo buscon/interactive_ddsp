@@ -16,9 +16,11 @@ The first 0.5 s of each take is skipped.
     {"train": ["curve_001", "curve_002"], "val": ["curve_004"],
      "test": ["curve_007"]}
 
-An entry matches the take with exactly that file name (without extension), or,
-for entries ``curve_NNN``, ``NNN``, a number or ``<sound>_curve_NNN``, every take
-whose name ends in ``_curve_NNN``. Takes listed nowhere are ignored.
+An entry ``curve_NNN``, ``NNN`` or a number matches every take whose name is or
+ends in ``curve_NNN``; any other entry matches only the take with exactly that
+file name (without extension). ``train`` and ``val`` are required, ``test`` is
+optional, other keys are refused. Every train and val entry must match a take.
+Takes listed nowhere are ignored.
 
 Targets: SC's ``Limiter.ar(sig, level, dur)`` delays its input by exactly
 ``2 * dur * sr`` samples (scsynth FilterUGens.cpp; confirmed by NRT renders).
@@ -83,28 +85,45 @@ def read_splits(data_root) -> dict:
             "takes, because no take is opened before its split is known "
             "(format: README_MULTIVOICE.md)")
     raw = json.loads(path.read_text())
-    if not isinstance(raw, dict) or not all(
-            isinstance(raw.get(k, []), list) for k in SPLITS):
+    if not isinstance(raw, dict):
         raise ValueError(f"{path}: expected an object with the lists train, val, test")
+    unknown = sorted(set(raw) - set(SPLITS))
+    if unknown:
+        raise ValueError(f"{path}: unknown keys {unknown}; only train, val and test")
+    missing = [k for k in ("train", "val") if k not in raw]
+    if missing:
+        raise ValueError(f"{path}: missing keys {missing}; train and val are required")
+    if not all(isinstance(v, list) for v in raw.values()):
+        raise ValueError(f"{path}: train, val and test must be lists")
     out = {k: {_take_key(e) for e in raw.get(k, [])} for k in SPLITS}
     for a, b in (("train", "val"), ("train", "test"), ("val", "test")):
-        if out[a] & out[b]:
-            raise ValueError(f"{path}: {sorted(out[a] & out[b])} in both {a} and {b}")
+        # a file name such as x_curve_001 is also covered by curve_001
+        both = {k for x, y in ((a, b), (b, a)) for k in out[x]
+                if _take_keys(k) & out[y]}
+        if both:
+            raise ValueError(f"{path}: {sorted(both)} in both {a} and {b}")
     return out
 
 
 def _take_key(entry) -> str:
+    """A bare curve number becomes ``curve_NNN``; a file name stays as it is."""
     text = str(entry)
-    number = re.fullmatch(r"(?:(?:.*_)?curve_)?(\d+)", text)
+    number = re.fullmatch(r"(?:curve_)?(\d+)", text)
     return f"curve_{int(number.group(1)):03d}" if number else text
 
 
-def split_of(stem: str, splits: dict):
-    """The split of the take called ``stem``, or None if it is not listed."""
+def _take_keys(stem: str) -> set:
+    """The entry keys that select the take called ``stem``."""
     keys = {stem}
     number = re.search(r"(?:^|_)curve_(\d+)$", stem)
     if number:
         keys.add(f"curve_{int(number.group(1)):03d}")
+    return keys
+
+
+def split_of(stem: str, splits: dict):
+    """The split of the take called ``stem``, or None if it is not listed."""
+    keys = _take_keys(stem)
     found = [name for name in SPLITS if splits[name] & keys]
     if len(found) > 1:
         raise ValueError(f"take {stem} is in several splits: {found}")
@@ -118,10 +137,16 @@ def list_takes(data_root, split="train"):
     root = Path(data_root)
     assert_no_heldout(root)
     splits = read_splits(root)
+    files = [p for p in sorted(root.glob("*.json")) if p.name != "splits.json"]
+    present = set().union(*[_take_keys(p.stem) for p in files])     # names only
+    for name in ("train", "val"):
+        absent = sorted(splits[name] - present)
+        if absent:
+            raise FileNotFoundError(
+                f"{root / 'splits.json'}: {name} entries {absent} match no take "
+                "(no .json file of that name)")
     takes = []
-    for jf in sorted(root.glob("*.json")):
-        if jf.name == "splits.json":
-            continue
+    for jf in files:
         assert_no_heldout(jf)
         if split_of(jf.stem, splits) != split:      # decided without opening it
             continue

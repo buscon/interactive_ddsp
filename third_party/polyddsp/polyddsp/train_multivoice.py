@@ -180,7 +180,9 @@ def evaluate(model, takes, *, device, fft_sizes, stem_weights, oracle=False,
     losses = {k: [] for k in STEMS}
     corr, err, onsets = [], [], []
     for take in takes:
-        with torch.random.fork_rng(devices=[0] if device.startswith("cuda") else []):
+        dev = torch.device(device)
+        with torch.random.fork_rng(devices=[] if dev.type != "cuda" else [
+                torch.cuda.current_device() if dev.index is None else dev.index]):
             torch.manual_seed(0)                      # same noise every check
             pred = render_take(model, take, device, oracle=oracle)
         n = len(pred["mix"])
