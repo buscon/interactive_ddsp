@@ -64,6 +64,7 @@ class SoundSpec(nn.Module):
         lfo_add: Sequence[Sequence[int]] = (),
         delays: Tuple[int, int] = (0, 0),
         env_rate: str = "ar",
+        filter_lfo: int = -1,
     ) -> None:
         """``partials``: ratios of every voice. ``touch_envs``: (attack s,
         release s) of every touch voice. ``noise_env``: envelope of the touch
@@ -74,7 +75,9 @@ class SoundSpec(nn.Module):
         ``delays``: (continuous, touch) latency of the patch's limiters in
         samples, removed from the training targets by ``data_v7``.
         ``env_rate``: "ar" or "kr", the rate of the patch's touch ``EnvGen``s
-        (see ``multivoice.touch_envelope_kr``)."""
+        (see ``multivoice.touch_envelope_kr``). ``filter_lfo``: index of the
+        internal LFO that moves an output filter, see :meth:`filter_gain`
+        (-1: the sound has none)."""
         super().__init__()
         n_voices = len(partials)
         if len(touch_envs) != n_voices - n_continuous:
@@ -92,6 +95,7 @@ class SoundSpec(nn.Module):
         self.lag_s1 = float(lag_s[1])
         self.lag_init = [float(lag_init[0]), float(lag_init[1])]
         self.velocity_from_lag = velocity_from_lag
+        self.filter_lfo = int(filter_lfo)
         self.delays = (int(delays[0]), int(delays[1]))
 
         # unique envelopes; index 0 is the first touch voice's
@@ -123,6 +127,13 @@ class SoundSpec(nn.Module):
                     table[v, m] = 1.0
         self.register_buffer("lfo_mul", mul, persistent=False)
         self.register_buffer("lfo_add", add, persistent=False)
+
+    @torch.jit.export
+    def filter_gain(self, p: torch.Tensor, voice_hz: torch.Tensor,
+                    lfo: torch.Tensor) -> torch.Tensor:
+        """(B, V, T) level factor of a moving output filter. ``p``, ``lfo``:
+        (B, T); ``voice_hz``: (B, V, T). Only used if ``filter_lfo >= 0``."""
+        return torch.ones_like(voice_hz)
 
     def tables(self) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """(V, H) ratio table, mask and oracle weights."""

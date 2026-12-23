@@ -624,6 +624,55 @@ class SentireMultiVoiceDDSP(nn.Module):
             torch.zeros(batch, 1, device=device),
             torch.zeros(batch, 5 * self.n_lfo, dtype=torch.float64, device=device))
 
+    @torch.jit.unused
+    @torch.no_grad()
+    def oscillator_tracks(self, root_hz: torch.Tensor, sensor: torch.Tensor,
+                          gate: torch.Tensor, history: FrontendState,
+                          lfo_phase: torch.Tensor, partial_phase: torch.Tensor
+                          ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """The parts ``(phase, mult, aux)`` of ``StreamState`` that do not depend
+        on the network, before every frame of a take: shapes (T, partials),
+        (T, 2, V), (T, 5 M). Inputs have batch size 1; ``lfo_phase`` (M,) and
+        ``partial_phase`` (partials,) hold before the first sample, where all
+        LFOs are taken to be running already."""
+        hop = self.frame_hop
+        T = gate.shape[1] // hop
+        n = T * hop
+        root_hz, sensor, gate = root_hz[:, :n], sensor[:, :n], gate[:, :n]
+        f = self.frontend(root_hz, sensor, gate, history)[0]
+        mult, _, depth, rate = self.sound(f.prox, f.timer, f.detune, f.p_out, f.p_lag3)
+        mult = mult.transpose(1, 2)
+        before = [torch.cat([x[:, :1], x[:, :1], x], dim=1) for x in (mult, depth, rate)]
+        two = [torch.stack([x[0, :T], x[0, 1:T + 1]], dim=1) for x in before]  # (T, 2, .)
+        start = torch.cat([lfo_phase.double(), two[1][0].flatten().double(),
+                           two[2][0].flatten().double()]).unsqueeze(0)
+        lfo_a, _ = self.run_lfos(depth, rate, start)
+
+        def before_each_frame(omega: torch.Tensor, phase0: torch.Tensor) -> torch.Tensor:
+            step = omega[0].double().view(T, hop, -1).sum(dim=1)
+            total = torch.cat([phase0.double().unsqueeze(0), phase0.double()
+                               + torch.cumsum(step, dim=0)])[:T]
+            return torch.remainder(total, 2.0 * math.pi)
+
+        lfo = before_each_frame(upsample_controls(rate, two[2][:1], hop)
+                                * (2.0 * math.pi / self.sr), lfo_phase)
+        mult_a = (upsample_controls(mult, two[0][:1], hop)
+                  * (1.0 + torch.matmul(lfo_a, self.sound.lfo_mul.t())))
+        freq = (root_hz.clamp(min=0.0).unsqueeze(-1) * mult_a[:, :, self.partial_voice]
+                * self.partial_ratio
+                + torch.matmul(lfo_a, self.sound.lfo_add.t())[:, :, self.partial_voice])
+        phase = before_each_frame(freq * (2.0 * math.pi / self.sr), partial_phase)
+        return phase, two[0], torch.cat([lfo, two[1].flatten(1).double(),
+                                         two[2].flatten(1).double()], dim=1)
+
+    @torch.jit.unused
+    def aligned_state(self, history: FrontendState, phase: torch.Tensor,
+                      mult: torch.Tensor, aux: torch.Tensor) -> StreamState:
+        """A stream state that starts with running oscillators and LFOs: rows of
+        :meth:`oscillator_tracks`, stacked along the batch."""
+        state = self.initial_stream_state(history.lag.shape[0], history.lag.device, history)
+        return state._replace(phase=phase, mult=mult, aux=aux)
+
     def forward(self, root_hz: torch.Tensor, sensor: torch.Tensor,
                 gate: torch.Tensor, history: Optional[FrontendState] = None,
                 movement: Optional[torch.Tensor] = None, oracle: bool = False
@@ -671,6 +720,9 @@ class SentireMultiVoiceDDSP(nn.Module):
             moved = voice_hz * factor_f.transpose(1, 2) + offset_f.transpose(1, 2)
             voice_hz = torch.where(f.root.unsqueeze(1) > 0, moved,
                                    torch.zeros_like(moved))
+            if self.sound.filter_lfo >= 0:
+                nominal = nominal * self.sound.filter_gain(
+                    f.prox, voice_hz, lfo_f[:, :, self.sound.filter_lfo])
         nc = self.n_continuous
         # touch envelopes (B, G, n); G = 1 if all touch voices share one
         env_list = [env_a]

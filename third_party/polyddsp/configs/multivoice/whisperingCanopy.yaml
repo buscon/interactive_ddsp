@@ -1,6 +1,7 @@
 # whisperingCanopy multi-voice model
 name: whisperingCanopy
-# No v7 dataset has been recorded for this sound yet: give --data-root when you train.
+# Recordings are not published: give --data-root when you train. The folder should
+# hold a phases.json (see README_MULTIVOICE.md).
 data_root: /path/to/Recordings/Dataset_v7_13ch_whisperingCanopy  # placeholder: give --data-root instead
 split: train            # train only
 delays:                 # patch limiter latency removed from the targets (samples)
