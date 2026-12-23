@@ -1,4 +1,1 @@
-from .model import EngineDDSP
-from .data import Dataset, run_preprocessing, preprocess_file
-
-__all__ = ["EngineDDSP", "Dataset", "run_preprocessing", "preprocess_file"]
+"""DDSP model, data loading and take alignment. Import the submodules directly."""

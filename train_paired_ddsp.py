@@ -201,8 +201,8 @@ def evaluate_model(model, val_loader, scales, overlap, device, mask_loss=False):
     model.train()
     
     # Compute means
-    val_loss = np.mean(val_losses) if val_losses else None
-    silence_loss = np.mean(silence_losses) if silence_losses else None
+    val_loss = float(np.mean(val_losses)) if val_losses else None
+    silence_loss = float(np.mean(silence_losses)) if silence_losses else None
     
     losses_by_sound_mean = {
         k: np.mean(v) for k, v in losses_by_sound.items() if v
@@ -297,6 +297,7 @@ def main():
     # Override config with CLI args
     if args.steps is not None:
         config["train"]["steps"] = args.steps
+        config["train"]["lr_decay_steps"] = args.steps
     if args.batch is not None:
         config["train"]["batch"] = args.batch
     if args.lr is not None:
@@ -320,6 +321,8 @@ def main():
     
     # Run directory
     run_dir = os.path.join(args.root, args.name)
+    if os.path.exists(os.path.join(run_dir, "best.pt")) and not args.resume:
+        sys.exit(f"{run_dir} already holds a model; choose another --name (or use --resume)")
     os.makedirs(run_dir, exist_ok=True)
     print(f"Run directory: {run_dir}")
     
@@ -469,9 +472,11 @@ def main():
         if step < warmup_steps:
             return (step + 1) / warmup_steps
         else:
-            decay_step = min(step - warmup_steps, lr_decay_steps - warmup_steps)
-            decay_ratio = decay_step / (lr_decay_steps - warmup_steps)
-            return lr_end / lr_start + (1 - lr_end / lr_start) * (1 + np.cos(np.pi * decay_ratio)) / 2
+            decay_length = max(lr_decay_steps - warmup_steps, 1)
+            decay_step = min(step - warmup_steps, decay_length)
+            decay_ratio = decay_step / decay_length
+            # float(): a NumPy number in the saved optimizer state cannot be loaded safely
+            return float(lr_end / lr_start + (1 - lr_end / lr_start) * (1 + np.cos(np.pi * decay_ratio)) / 2)
     
     scheduler = torch.optim.lr_scheduler.LambdaLR(opt, lr_lambda)
     

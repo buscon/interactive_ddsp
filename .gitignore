@@ -37,3 +37,11 @@ stage*/
 # Local Graphify outputs and OS metadata
 graphify-out/
 .DS_Store
+
+# beginner guide outputs
+example_material/
+example_data/
+example_listen/
+my_material/
+my_data/
+my_listen/
