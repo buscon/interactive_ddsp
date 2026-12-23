@@ -14,6 +14,8 @@ material. It can follow loudness, brightness and texture, including noisy sounds
 is fixed by a rule: the average of your control values gives a fundamental between about
 440 and 540 Hz, plus harmonics of that. Melodies, drones at other pitches and bass will not
 be reproduced correctly. It also cannot guess anything your controls do not describe.
+Support for passing your own pitch is planned: see the
+[pitch convention](docs/PITCH_CONVENTION.md).
 
 ## What you need
 
