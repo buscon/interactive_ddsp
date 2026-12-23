@@ -610,7 +610,7 @@ class TestEvaluation:
         monkeypatch.setattr(tm, "evaluate", fake_evaluate)
         cfg = str(Path(__file__).resolve().parent.parent / "configs/multivoice/forestPad.yaml")
         history, checks, _ = tm.train(cfg, steps=10, batch_size=1, out_dir=tmp_path,
-                                      val_every=1, ckpt_every=2)
+                                      val_every=1, ckpt_every=2, data_root=DATA_ROOT)
         assert [c["val_loss"] for c in checks] == [1.0, 2.0, 3.0, 4.0]
         rows = list(csv.DictReader(open(tmp_path / "train_log.csv")))
         assert len(rows) == 4 and list(rows[0]) == tm.TRAIN_FIELDS
@@ -620,7 +620,7 @@ class TestEvaluation:
         state = torch.load(tmp_path / "last.pt", weights_only=True, map_location="cpu")
         make_model(use_noise=True).load_state_dict(state)
         with pytest.raises(FileExistsError):
-            tm.train(cfg, steps=1, out_dir=tmp_path)
+            tm.train(cfg, steps=1, out_dir=tmp_path, data_root=DATA_ROOT)
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA device")

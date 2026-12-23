@@ -6,9 +6,19 @@ Channel layout (from the per-take JSON sidecar ``channels`` field):
 11 mapped proximity | 12 timer s.
 
 The held-out recording 830737 and any /test/ path are refused in every
-component. Takes marked ``"split": "test"`` are never listed or loaded. Only
-the train split (14 takes) is used for training. The first 0.5 s of each take
-is skipped.
+component. ``splits.json`` in the data folder decides which take belongs to
+which split; it is read before any sidecar, and the files of test takes are
+never opened by :func:`list_takes`. Only the train split is used for training.
+The first 0.5 s of each take is skipped.
+
+``splits.json``::
+
+    {"train": ["curve_001", "curve_002"], "val": ["curve_004"],
+     "test": ["curve_007"]}
+
+An entry matches the take with exactly that file name (without extension), or,
+for entries ``curve_NNN``, ``NNN``, a number or ``<sound>_curve_NNN``, every take
+whose name ends in ``_curve_NNN``. Takes listed nowhere are ignored.
 
 Targets: SC's ``Limiter.ar(sig, level, dur)`` delays its input by exactly
 ``2 * dur * sr`` samples (scsynth FilterUGens.cpp; confirmed by NRT renders).
@@ -22,6 +32,7 @@ is kept as ``mix_recorded``. (forestPad's post-limiter gain
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -34,6 +45,7 @@ from polyddsp.model.sounds import make_sound
 from polyddsp.model.sounds.base import SC_BLOCK
 
 HELDOUT_TEST_ID = "830737"
+SPLITS = ("train", "val", "test")
 SR = 48_000
 SKIP_S = 0.5
 CONTINUOUS_DELAY = 960          # forestPad: Limiter(0.9) on the continuous layer
@@ -61,20 +73,62 @@ def assert_no_heldout(path) -> None:
         raise ValueError(f"/test/ path refused: {p}")
 
 
+def read_splits(data_root) -> dict:
+    """``splits.json`` as {"train": set, "val": set, "test": set} of take keys
+    (``curve_NNN`` or a whole file name without extension)."""
+    path = Path(data_root) / "splits.json"
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"no splits.json in {data_root}: it must list the train, val and test "
+            "takes, because no take is opened before its split is known "
+            "(format: README_MULTIVOICE.md)")
+    raw = json.loads(path.read_text())
+    if not isinstance(raw, dict) or not all(
+            isinstance(raw.get(k, []), list) for k in SPLITS):
+        raise ValueError(f"{path}: expected an object with the lists train, val, test")
+    out = {k: {_take_key(e) for e in raw.get(k, [])} for k in SPLITS}
+    for a, b in (("train", "val"), ("train", "test"), ("val", "test")):
+        if out[a] & out[b]:
+            raise ValueError(f"{path}: {sorted(out[a] & out[b])} in both {a} and {b}")
+    return out
+
+
+def _take_key(entry) -> str:
+    text = str(entry)
+    number = re.fullmatch(r"(?:(?:.*_)?curve_)?(\d+)", text)
+    return f"curve_{int(number.group(1)):03d}" if number else text
+
+
+def split_of(stem: str, splits: dict):
+    """The split of the take called ``stem``, or None if it is not listed."""
+    keys = {stem}
+    number = re.search(r"(?:^|_)curve_(\d+)$", stem)
+    if number:
+        keys.add(f"curve_{int(number.group(1)):03d}")
+    found = [name for name in SPLITS if splits[name] & keys]
+    if len(found) > 1:
+        raise ValueError(f"take {stem} is in several splits: {found}")
+    return found[0] if found else None
+
+
 def list_takes(data_root, split="train"):
     """Return [(aiff_path, json_path, meta)] for a split ("train" or "val")."""
     if split not in ("train", "val"):
         raise ValueError(f"split must be 'train' or 'val', not {split!r}")
     root = Path(data_root)
     assert_no_heldout(root)
+    splits = read_splits(root)
     takes = []
     for jf in sorted(root.glob("*.json")):
         if jf.name == "splits.json":
             continue
         assert_no_heldout(jf)
-        meta = json.loads(jf.read_text())
-        if meta.get("split") != split:
+        if split_of(jf.stem, splits) != split:      # decided without opening it
             continue
+        meta = json.loads(jf.read_text())
+        if meta.get("split", split) != split:
+            raise ValueError(f"{jf}: sidecar says split {meta['split']!r}, "
+                             f"splits.json says {split!r}")
         aiff = jf.with_suffix(".aiff")
         if not aiff.is_file():
             raise FileNotFoundError(f"missing AIFF for {jf}")

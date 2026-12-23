@@ -1,7 +1,7 @@
 # harmonicSwarm multi-voice model
 name: harmonicSwarm
-# No v7 dataset has been recorded for this sound yet: set data_root before training.
-data_root: /path/to/Recordings/Dataset_v7_13ch_harmonicSwarm  # placeholder: set to your local dataset
+# Recordings are not published: give --data-root when you train.
+data_root: /path/to/Recordings/Dataset_v7_13ch_harmonicSwarm  # placeholder: give --data-root instead
 split: train            # train only
 delays:                 # patch limiter latency removed from the targets (samples)
   continuous: 1920

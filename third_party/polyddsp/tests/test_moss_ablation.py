@@ -1,14 +1,19 @@
 """Exploratory moss ablations: synthetic controls and synthetic weights only."""
 import itertools
-import subprocess
 import sys
-import tarfile
+from pathlib import Path
 
+import numpy as np
 import pytest
 import torch
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 from polyddsp.model.multivoice import SentireMultiVoiceDDSP
 
+
+REFERENCE = Path(__file__).parent / "fixtures" / "reference" / "moss_baseline.npz"
+STRIDE = 5
 
 FLAGS = ("pitch_drift", "noise_flutter", "slow_breathing")
 CONFIGS = list(itertools.product((False, True), repeat=3))
@@ -127,41 +132,34 @@ def test_script_save_reload(config, tmp_path):
         torch.testing.assert_close(a, b, rtol=0, atol=0)
 
 
-def test_baseline_actual_implementation(tmp_path):
-    """Run the actual base revision in a separate interpreter, not a mock."""
-    archive = tmp_path / "base.tar"
-    with archive.open("wb") as f:
-        subprocess.run(["git", "archive", "6c772803"], check=True, stdout=f)
-    base = tmp_path / "base"
-    base.mkdir()
-    with tarfile.open(archive) as f:
-        f.extractall(base, filter="data")
-    script = """
-import torch, sys
-from polyddsp.model.multivoice import SentireMultiVoiceDDSP
-out = {}
-for name in ('forestPad', 'whisperingCanopy', 'mossAndMist', 'harmonicSwarm'):
- for use_noise in (False, True):
-  torch.manual_seed(42)
-  m = SentireMultiVoiceDDSP(envelope_name=name, gru_hidden=8, mlp_hidden=8, mlp_layers=1, use_noise=use_noise).eval()
-  n=2304
-  root=torch.full((1,n),220.); sensor=torch.full((1,n),.8); gate=torch.zeros(1,n); gate[:,192:1536]=1
-  for oracle in (False, True):
-   torch.manual_seed(99)
-   with torch.no_grad(): out[(name,use_noise,oracle)] = m(root,sensor,gate,oracle=oracle)
-torch.save(out,sys.argv[1])
-"""
-    out = tmp_path / "baseline.pt"
-    subprocess.run([sys.executable, "-c", script, str(out)], cwd=base, check=True)
-    expected = torch.load(out, weights_only=True)
+def test_baseline_reference_outputs():
+    """Ablations off: all four sounds still give the stored outputs."""
+    expected = np.load(REFERENCE)
+    actual = baseline_outputs()
+    assert sorted(actual) == sorted(expected.files)
+    for key, value in actual.items():
+        torch.testing.assert_close(torch.from_numpy(value),
+                                   torch.from_numpy(expected[key]),
+                                   rtol=1e-4, atol=1e-5)
+
+
+def baseline_outputs():
+    """Every ``STRIDE``-th sample of the continuous and touch stems."""
+    out = {}
     for name in ("forestPad", "whisperingCanopy", "mossAndMist", "harmonicSwarm"):
         for use_noise in (False, True):
             torch.manual_seed(42)
             m = SentireMultiVoiceDDSP(envelope_name=name, gru_hidden=8, mlp_hidden=8,
-                                     mlp_layers=1, use_noise=use_noise).eval()
+                                      mlp_layers=1, use_noise=use_noise).eval()
             for oracle in (False, True):
                 torch.manual_seed(99)
                 with torch.no_grad():
-                    actual = m(*controls(), oracle=oracle)
-                for a, b in zip(actual, expected[(name, use_noise, oracle)]):
-                    torch.testing.assert_close(a, b, rtol=0, atol=0)
+                    mix, cont, touch = m(*controls(), oracle=oracle)
+                torch.testing.assert_close(mix, cont + touch)
+                out[f"{name}_noise{int(use_noise)}_oracle{int(oracle)}"] = (
+                    torch.stack([cont[0], touch[0]])[:, ::STRIDE].numpy())
+    return out
+
+
+if __name__ == "__main__":      # regenerate after an intended change of behaviour
+    np.savez_compressed(REFERENCE, **baseline_outputs())

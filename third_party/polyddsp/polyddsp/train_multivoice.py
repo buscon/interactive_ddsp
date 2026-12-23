@@ -64,6 +64,28 @@ def build_model(model_cfg):
     return SentireMultiVoiceDDSP(**model_cfg)
 
 
+def loss_settings(cfg):
+    """(fft_sizes, stem_weights) of a config."""
+    spectral = cfg.get("loss", {}).get("spectral", {})
+    w = spectral.get("weights", {})
+    weights = {"mix": w.get("mix", 1.0),
+               "continuous": w.get("continuous_stem", 1.0),
+               "touch": w.get("touch_stem", 1.0)}
+    return spectral.get("fft_sizes", FFT_SIZES), weights
+
+
+def load_takes(cfg, split, data_root=None):
+    """The takes of one split; val takes are loaded from their first sample."""
+    root = data_root or cfg["data_root"]
+    if not Path(root).is_dir():
+        raise FileNotFoundError(f"data folder {root} not found; give --data-root")
+    kw = {"sound": cfg["model"].get("envelope_name", "forestPad"),
+          "delays": cfg.get("delays")}
+    if split == "val":
+        kw["skip_s"] = 0.0
+    return [load_take(a, j, **kw) for a, j, _ in list_takes(root, split=split)]
+
+
 def make_batch(takes, batch_size, envelope, *, window_s=WINDOW_S, sr=SR,
                device="cpu", rng=random):
     """Returns (controls dict, targets dict, FrontendState), all (B, ...)."""
@@ -149,8 +171,9 @@ def _write_wav(path, audio):
 
 @torch.no_grad()
 def evaluate(model, takes, *, device, fft_sizes, stem_weights, oracle=False,
-             render_dir=None, recorded_dir=None):
-    """Metrics averaged over ``takes`` (loaded with ``skip_s=0``)."""
+             render_dir=None, recorded_dir=None, on_render=None):
+    """Metrics averaged over ``takes`` (loaded with ``skip_s=0``).
+    ``on_render(take, {stem: numpy array})`` receives the audio that was scored."""
     was_training = model.training
     model.eval()
     skip = int(PREROLL_S * SR)
@@ -173,6 +196,8 @@ def evaluate(model, takes, *, device, fft_sizes, stem_weights, oracle=False,
         corr.append(float(torch.corrcoef(torch.stack([a, b]))[0, 1]))
         err.append(float((a - b).abs().median()))
         pred_np = {k: v.cpu().numpy() for k, v in pred.items()}
+        if on_render is not None:
+            on_render(take, pred_np)
         onsets += touch_onsets(take["gate"][:n], pred_np["touch"], take["touch"][:n],
                                skip=skip)
         if render_dir is not None:
@@ -213,7 +238,7 @@ def save_checkpoint(model, path):
 # ---------------------------------------------------------------------------
 
 def train(cfg_path, *, steps, out_dir, batch_size=4, device=None, seed=0,
-          val_every=None, ckpt_every=None):
+          val_every=None, ckpt_every=None, data_root=None):
     cfg = load_config(cfg_path)
     random.seed(seed)
     torch.manual_seed(seed)
@@ -223,12 +248,7 @@ def train(cfg_path, *, steps, out_dir, batch_size=4, device=None, seed=0,
     warmup = cfg.get("warmup_steps", 500)
     base_lr = float(cfg.get("lr", 3e-4))
     preroll = int(PREROLL_S * SR)
-    spectral = cfg.get("loss", {}).get("spectral", {})
-    w = spectral.get("weights", {})
-    stem_weights = {"mix": w.get("mix", 1.0),
-                    "continuous": w.get("continuous_stem", 1.0),
-                    "touch": w.get("touch_stem", 1.0)}
-    fft_sizes = spectral.get("fft_sizes", FFT_SIZES)
+    fft_sizes, stem_weights = loss_settings(cfg)
 
     out_dir = Path(out_dir)
     if (out_dir / "train_log.csv").exists():
@@ -236,14 +256,10 @@ def train(cfg_path, *, steps, out_dir, batch_size=4, device=None, seed=0,
     out_dir.mkdir(parents=True, exist_ok=True)
     renders = out_dir / "val_renders"
 
-    kw = {"sound": cfg["model"].get("envelope_name", "forestPad"),
-          "delays": cfg.get("delays")}
-    takes = [load_take(a, j, **kw)
-             for a, j, _ in list_takes(cfg["data_root"], split="train")]
-    val_takes = [load_take(a, j, skip_s=0.0, **kw)
-                 for a, j, _ in list_takes(cfg["data_root"], split="val")]
+    takes = load_takes(cfg, "train", data_root)
+    val_takes = load_takes(cfg, "val", data_root)
     if not takes or not val_takes:
-        raise RuntimeError(f"need train and val takes in {cfg['data_root']}")
+        raise RuntimeError(f"need train and val takes in {data_root or cfg['data_root']}")
     print(f"{len(takes)} train takes, {len(val_takes)} val takes", flush=True)
 
     model = build_model(cfg["model"])
@@ -349,6 +365,9 @@ def _summary(m):
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--config", default="configs/multivoice/forestPad.yaml")
+    p.add_argument("--data-root", default=None,
+                   help="recording folder; overrides data_root of the config")
+    p.add_argument("--device", default=None, help="default: cuda if available")
     p.add_argument("--steps", type=int, default=20000)
     p.add_argument("--batch-size", type=int, default=4)
     p.add_argument("--out-dir", required=True)
@@ -358,7 +377,8 @@ def main(argv=None):
     args = p.parse_args(argv)
     train(args.config, steps=args.steps, batch_size=args.batch_size,
           out_dir=args.out_dir, val_every=args.val_every,
-          ckpt_every=args.ckpt_every, seed=args.seed)
+          ckpt_every=args.ckpt_every, seed=args.seed,
+          data_root=args.data_root, device=args.device)
 
 
 if __name__ == "__main__":

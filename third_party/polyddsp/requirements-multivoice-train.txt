@@ -1,0 +1,8 @@
+# Pinned environment for the multi-voice trainer. Python 3.12, Linux, NVIDIA GPU
+# (also runs on CPU, slowly).  pip install -r requirements-multivoice-train.txt
+--extra-index-url https://download.pytorch.org/whl/cu132
+torch==2.15.0+cu132
+numpy==2.5.5
+soundfile==0.14.0
+pyyaml==6.0.4
+pytest==9.2.0
