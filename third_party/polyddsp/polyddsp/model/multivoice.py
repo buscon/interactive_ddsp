@@ -386,8 +386,10 @@ class CausalFilteredNoise(FilteredNoise):
         noise = torch.rand(B, T, hop, device=ir.device) * 2.0 - 1.0
         out = torch.fft.irfft(torch.fft.rfft(noise, n=fft_size)
                               * torch.fft.rfft(ir, n=fft_size), n=fft_size)
-        eye = torch.eye(fft_size, device=ir.device).unsqueeze(1)
-        ola = F.conv_transpose1d(out.transpose(1, 2), eye, stride=hop).squeeze(1)
+        # overlap-add with fold: conv_transpose1d with an identity kernel is
+        # inaccurate (about 1e-4) with cuDNN at training batch sizes
+        ola = F.fold(out.transpose(1, 2), (1, (T - 1) * hop + fft_size),
+                     (1, fft_size), stride=(1, hop))[:, 0, 0]
         head = ola[:, :tail.shape[1]] + tail
         ola = torch.cat([head, ola[:, tail.shape[1]:]], dim=1)
         return ola[:, :T * hop], ola[:, T * hop:]
