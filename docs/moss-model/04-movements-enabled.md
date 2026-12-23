@@ -18,6 +18,8 @@ The touch layer is unchanged: its renders are sample-identical with the movement
 
 The config is also the training config. A new training run with it would train **with** the movements on. The checkpoint above was trained with them off; to reproduce that run, remove the three lines.
 
+This export deliberately differs from the rule in NNAR_EXPORT.md to use the training config: the movements add no weights.
+
 ## Limits and results
 
 The limits were fixed before the export. Validation takes are curves 004, 011 and 017; test takes 007, 014 and 020 were not opened. CPU, seed 0.
@@ -33,6 +35,8 @@ The limits were fixed before the export. Validation takes are curves 004, 011 an
 The loudness error (median) rises from 1.19 to 1.39 dB. The median absolute onset error stays at 0.125 ms.
 
 ### Movement on the longest hold of each validation take
+
+The level result also holds on the 5.7 s hold in take 017 (recording 1.16 dB, off 0.14, on 0.74).
 
 Measured from 2 s after the touch starts to its end. Level: standard deviation of the 250 ms RMS level of the mix. Pitch: standard deviation, in cents, of the strongest spectral peak near the root (H1) and near twice the root (H2) of the continuous layer, in 0.5 s windows every 0.25 s.
 
