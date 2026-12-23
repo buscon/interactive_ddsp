@@ -17,6 +17,13 @@ be reproduced correctly. It also cannot guess anything your controls do not desc
 Support for passing your own pitch is planned: see the
 [pitch convention](docs/PITCH_CONVENTION.md).
 
+## Also here: the multi-voice Sentire trainer
+
+A second, separate trainer for sounds with several voices (continuous layer plus
+touch layer) lives in `third_party/polyddsp`. It has an artificial example you
+can run; the original recordings are private. See
+[third_party/polyddsp/README_MULTIVOICE.md](third_party/polyddsp/README_MULTIVOICE.md).
+
 ## What you need
 
 - Linux and Python 3.10 or newer (other systems are untested)

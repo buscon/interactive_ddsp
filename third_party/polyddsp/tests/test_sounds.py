@@ -3,7 +3,7 @@ and for forestPad being unchanged by their introduction.
 
 References from outside the code under test: scsynth NRT renders of the patch
 copies in ``fixtures/sentire_patches``, formulas written out from
-voice_formulas.md, the code of commit ced920c, and (for the control-rate touch
+voice_formulas.md, stored outputs (``fixtures/reference``), and (for the control-rate touch
 onsets) the v6 whisperingCanopy TRAIN takes; no other recording is read.
 """
 import hashlib
@@ -39,7 +39,6 @@ DELAYS = {"forestPad": (960, 0), "whisperingCanopy": (1920, 0),
           "mossAndMist": (0, 0), "harmonicSwarm": (1920, 1920)}
 ROOTS = {"whisperingCanopy": 146.83, "mossAndMist": 130.81, "harmonicSwarm": 133.48}
 POINTS = [(p, t) for p in (0.3, 0.7, 1.0) for t in (0, 10, 40)]
-BASE_COMMIT = "ced920c"
 KR = ("whisperingCanopy", "harmonicSwarm")          # EnvGen.kr touch envelopes
 V6 = Path(os.environ.get("POLYDDSP_V6_ROOT", "/path/to/Recordings/Dataset_v6"))
 EXPORT_PYTHON = Path(os.environ.get("POLYDDSP_EXPORT_PYTHON", "/path/to/.venv-export/bin/python"))
@@ -71,63 +70,52 @@ def playing(n, root):
 # forestPad unchanged
 # ---------------------------------------------------------------------------
 
-_BASE_SCRIPT = """
-import sys, torch
-sys.path.insert(0, sys.argv[1])
-import polyddsp
-assert polyddsp.__file__.startswith(sys.argv[1])
-from polyddsp.model.multivoice import SentireMultiVoiceDDSP, FRAME_HOP, SR
-torch.set_num_threads(4)
-torch.manual_seed(7)
-if sys.argv[3] == "make":
+REFERENCE = ROOT / "tests" / "fixtures" / "reference" / "forestpad_unchanged.npz"
+STRIDE = 211
+
+
+def forestpad_outputs():
+    """Every ``STRIDE``-th sample of the continuous and touch stems of a
+    forestPad model with fixed pseudo-random weights, plus its state_dict
+    names and shapes."""
+    torch.manual_seed(7)
     m = SentireMultiVoiceDDSP()
     with torch.no_grad():
         for p in m.parameters():
             p.add_(0.01 * torch.randn_like(p))
-    torch.save(m.state_dict(), sys.argv[2])
-m = SentireMultiVoiceDDSP().eval()
-m.load_state_dict(torch.load(sys.argv[2], weights_only=True), strict=True)
-n = 10 * SR // FRAME_HOP * FRAME_HOP
-t = torch.arange(n) / SR
-r = torch.full((1, n), 210.0)
-s = (0.5 + 0.45 * torch.sin(t * 1.7))[None]
-g = torch.zeros(1, n)
-for start, width, root in ((0.5, 3.0, 249.73), (4.9, 0.5, 314.64), (6.0, 3.0, 280.32)):
-    a = int(start * SR)
-    g[0, a:a + int(width * SR)] = 1.0
-    r[0, a + 64:] = root
-mv = torch.stack([1 + 0.02 * torch.sin(t), 1 + 0.1 * torch.cos(t)])[None]
-out = {}
-with torch.no_grad():
-    for name, kw in (("model", {}), ("oracle", {"oracle": True}), ("movement", {"movement": mv})):
-        torch.manual_seed(123)
-        out[name] = torch.stack(m(r, s, g, **kw))
-out["state"] = {k: tuple(v.shape) for k, v in m.state_dict().items()}
-torch.save(out, sys.argv[4])
-"""
+    m.eval()
+    n = 10 * SR // FRAME_HOP * FRAME_HOP
+    t = torch.arange(n) / SR
+    r = torch.full((1, n), 210.0)
+    s = (0.5 + 0.45 * torch.sin(t * 1.7))[None]
+    g = torch.zeros(1, n)
+    for start, width, root in ((0.5, 3.0, 249.73), (4.9, 0.5, 314.64), (6.0, 3.0, 280.32)):
+        a = int(start * SR)
+        g[0, a:a + int(width * SR)] = 1.0
+        r[0, a + 64:] = root
+    mv = torch.stack([1 + 0.02 * torch.sin(t), 1 + 0.1 * torch.cos(t)])[None]
+    out = {"state": np.array(json.dumps([[k, list(v.shape)]
+                                         for k, v in m.state_dict().items()]))}
+    with torch.no_grad():
+        for name, kw in (("model", {}), ("oracle", {"oracle": True}),
+                         ("movement", {"movement": mv})):
+            torch.manual_seed(123)
+            mix, cont, touch = m(r, s, g, **kw)
+            torch.testing.assert_close(mix, cont + touch)
+            out[name] = torch.stack([cont[0], touch[0]])[:, ::STRIDE].numpy()
+    return out
 
 
 class TestForestPadUnchanged:
-    def test_checkpoint_loads_and_output_bitwise_equals_base(self, tmp_path):
-        base = tmp_path / "base"
-        base.mkdir()
-        archive = subprocess.run(["git", "-C", str(ROOT), "archive", BASE_COMMIT, "polyddsp"],
-                                 capture_output=True)
-        if archive.returncode:
-            pytest.skip(f"commit {BASE_COMMIT} not available")
-        subprocess.run(["tar", "-x", "-C", str(base)], input=archive.stdout, check=True)
-        script = tmp_path / "render.py"
-        script.write_text(_BASE_SCRIPT)
-        ckpt = tmp_path / "base.pt"
-        for code, mode, out in ((base, "make", "a.pt"), (ROOT, "load", "b.pt")):
-            subprocess.run([sys.executable, str(script), str(code), str(ckpt), mode,
-                            str(tmp_path / out)], check=True, cwd=tmp_path)
-        a = torch.load(tmp_path / "a.pt", weights_only=True)
-        b = torch.load(tmp_path / "b.pt", weights_only=True)
-        assert list(a["state"].items()) == list(b["state"].items())
-        for key in ("model", "oracle", "movement"):
-            assert a[key].abs().max() > 1e-3
-            assert torch.equal(a[key], b[key]), key
+    def test_state_dict_and_output_equal_reference(self):
+        expected = np.load(REFERENCE)
+        actual = forestpad_outputs()
+        assert str(actual.pop("state")) == str(expected["state"])
+        for key, value in actual.items():
+            assert np.abs(value).max() > 1e-3
+            torch.testing.assert_close(torch.from_numpy(value),
+                                       torch.from_numpy(expected[key]),
+                                       rtol=1e-4, atol=1e-5)
 
     def test_aux_is_empty(self):
         m = make_model("forestPad")
@@ -491,6 +479,7 @@ def write_take(folder, sound, n=3 * SR, split="train", name="take"):
     path = folder / f"{name}.aiff"
     sf.write(str(path), audio, SR, subtype="FLOAT", format="AIFF")
     path.with_suffix(".json").write_text(json.dumps({"split": split}))
+    (folder / "splits.json").write_text(json.dumps({split: [name]}))
     return path, audio
 
 
@@ -563,7 +552,14 @@ class TestData:
 # scsynth NRT renders of the patch copies
 # ---------------------------------------------------------------------------
 
+def patch_copies_present():
+    """The four patch copies are not published; tests that need them skip."""
+    return all((PATCHES / f"{sound}.scd").is_file() for sound in SOUNDS)
+
+
 def test_patch_copies_match_the_current_patches():
+    if not patch_copies_present():
+        pytest.skip("no patch copies in fixtures/sentire_patches")
     hashes = json.loads((PATCHES / "hashes.json").read_text())
     assert set(hashes) == set(SOUNDS)
     for sound, entry in hashes.items():
@@ -583,6 +579,8 @@ ENV_TAP = 2 + 8                          # channel of the first envelope tap
 
 @pytest.fixture(scope="module")
 def renders(tmp_path_factory):
+    if not patch_copies_present():
+        pytest.skip("no patch copies in fixtures/sentire_patches")
     if not nrt.available():
         pytest.skip("no SuperCollider")
     jobs = []

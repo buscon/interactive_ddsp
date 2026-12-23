@@ -1,7 +1,7 @@
 # forestPad multi-voice model
 name: forestPad
-data_root: /path/to/Recordings/Dataset_v7_13ch_20261210  # placeholder: set to your local dataset
-split: train            # train only (14 takes)
+data_root: /path/to/Recordings/Dataset_v7_13ch_20261210  # placeholder: give --data-root instead
+split: train            # train only
 model:
   sr: 48000
   frame_hop: 192        # 250 fps

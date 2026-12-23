@@ -38,3 +38,8 @@ results/*
 
 # Papers are linked, not vendored
 *.pdf
+
+# multi-voice trainer example outputs
+example_data/
+listen/
+runs/
