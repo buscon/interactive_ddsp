@@ -1,0 +1,10 @@
+# Pinned environment for exporting to nn.ar. Python 3.12, Linux x86-64, CPU only.
+# Use a separate virtual environment: the trainer needs a newer PyTorch.
+# nn.ar contains libtorch 2.3.0, which cannot read files from newer versions.
+#   pip install -r requirements-multivoice-export.txt
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.3.1+cpu
+numpy==1.26.4
+soundfile==0.14.0
+pyyaml==6.0.4
+pytest==9.2.0
