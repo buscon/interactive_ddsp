@@ -212,11 +212,12 @@ This needs programming and knowledge of the synthesizer program:
 
 ## Tests
 
-The supported tests for this trainer are these four files:
+The supported tests for this trainer are these five files:
 
 ```bash
 python -m pytest tests/test_multivoice.py tests/test_sounds.py \
-    tests/test_moss_ablation.py tests/test_multivoice_tools.py
+    tests/test_moss_ablation.py tests/test_multivoice_tools.py \
+    tests/test_noise_gpu.py
 ```
 
 Skipped tests are expected: they need private recordings, the original
