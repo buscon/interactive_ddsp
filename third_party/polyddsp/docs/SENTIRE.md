@@ -80,8 +80,10 @@ or the model may not see the 1.
   normal start a first note is already chosen before any touch, so the sound can
   be heard when you approach.
 
-The patch was tested on a silent test server with a simulated sensor. It has not
-been tested with the real sensor and audio hardware.
+The patch was tested on a silent test server with a simulated sensor. All four
+sounds were later run on macOS with an audio buffer of 128 samples and judged by
+ear to work well. The sensor used is not recorded, and dropouts and long sessions
+were not measured.
 
 ## Known issue in Sentire: the sound disappears
 
