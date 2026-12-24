@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Inside a sound environment: original sound and DDSP model</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Geist, system-ui, sans-serif;background:#f5f5f5;color:#2d3142;padding:24px}
+section{max-width:1208px;margin:0 auto 48px}
+h1{font-family:'Instrument Serif', 'Noto Serif', serif;font-weight:400;font-size:28px;margin:0 0 16px 24px}
+.wrap{width:100%;overflow-x:auto}
+svg{width:100%;display:block}
+@media print{.wrap{overflow-x:visible}svg{min-width:0!important}section{break-inside:avoid}}
+</style>
+</head>
+<body>
+<section><h1>Inside a sound environment: original sound and DDSP model</h1><div class="wrap">
+<svg viewBox="0 0 1160 576" style="min-width:1160px" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="sentire-mapping-title sentire-mapping-desc">
+<title id="sentire-mapping-title">Inside a sound environment: original sound and DDSP model</title>
+<desc id="sentire-mapping-desc">How sensor and touch are mapped to synth controls in the original forestPad and in the DDSP version.</desc>
+<defs><marker id="arrow-sentire-mapping" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker><marker id="arrow-accent-sentire-mapping" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker></defs>
+<rect width="100%" height="100%" fill="#f5f5f5"/>
+<rect x="16" y="16" width="1128" height="280" rx="8" fill="#ececec"/>
+<text x="28" y="36" font-family="'Geist Mono', ui-monospace, monospace" font-size="8" font-weight="600" fill="#4f5d75" text-anchor="start" letter-spacing="0.14em">ORIGINAL SOUND (EXAMPLE: forestPad)</text>
+<rect x="16" y="312" width="1128" height="184" rx="8" fill="#ececec"/>
+<text x="28" y="332" font-family="'Geist Mono', ui-monospace, monospace" font-size="8" font-weight="600" fill="#4f5d75" text-anchor="start" letter-spacing="0.14em">DDSP MODEL (ddsp_forestPad)</text>
+<path d="M168,138 L200,138 Q208,138 208,130 L208,100 Q208,92 216,92 L232,92" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-sentire-mapping)"/>
+<path d="M168,156 L232,156" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-sentire-mapping)"/>
+<path d="M168,174 L200,174 Q208,174 208,182 L208,212 Q208,220 216,220 L232,220" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-sentire-mapping)"/>
+<path d="M472,92 H520 M472,156 H520 M472,220 H520 M520,92 V220" fill="none" stroke="#4f5d75" stroke-width="1.2"/>
+<path d="M520,104 L600,104" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-sentire-mapping)"/>
+<path d="M520,208 L600,208" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-sentire-mapping)"/>
+<path d="M832,104 L888,104 Q896,104 896,112 L896,132 Q896,140 904,140 L960,140" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-sentire-mapping)"/>
+<path d="M832,208 L888,208 Q896,208 896,200 L896,180 Q896,172 904,172 L960,172" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-sentire-mapping)"/>
+<path d="M100,192 L100,264 Q100,272 108,272 L560,272 Q568,272 568,264 L568,232 Q568,224 576,224 L600,224" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-sentire-mapping)"/>
+<path d="M168,394 L200,394 Q208,394 208,386 L208,372 Q208,364 216,364 L232,364" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-sentire-mapping)"/>
+<path d="M168,412 L232,412" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-sentire-mapping)"/>
+<path d="M168,430 L200,430 Q208,430 208,438 L208,452 Q208,460 216,460 L232,460" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-sentire-mapping)"/>
+<path d="M472,364 H520 M472,412 H520 M472,460 H520 M520,364 V460" fill="none" stroke="#4f5d75" stroke-width="1.2"/>
+<path d="M520,412 L600,412" fill="none" stroke="#bf4520" stroke-width="1.2" marker-end="url(#arrow-accent-sentire-mapping)"/>
+<path d="M832,412 L960,412" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-sentire-mapping)"/>
+<rect x="32" y="120" width="136" height="72" rx="6" fill="#f5f5f5"/>
+<rect x="32" y="120" width="136" height="72" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1"/>
+<text x="100.0" y="146.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">Inputs</text>
+<text x="100.0" y="161.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">sensor 0..1</text>
+<text x="100.0" y="175.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">touch gate</text>
+<text x="352" y="56" font-family="'Geist Mono', ui-monospace, monospace" font-size="8" font-weight="600" fill="#4f5d75" text-anchor="middle" letter-spacing="0.14em">MAPPING</text>
+<rect x="232" y="64" width="240" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="232" y="64" width="240" height="56" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1"/>
+<text x="352.0" y="89.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">proximity</text>
+<text x="352.0" y="104.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">sensor through a curve</text>
+<rect x="232" y="128" width="240" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="232" y="128" width="240" height="56" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1"/>
+<text x="352.0" y="153.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">timer</text>
+<text x="352.0" y="168.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">seconds the touch is held</text>
+<rect x="232" y="192" width="240" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="232" y="192" width="240" height="56" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1"/>
+<text x="352.0" y="217.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">freq</text>
+<text x="352.0" y="232.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">scale note, stepped by touch</text>
+<rect x="600" y="72" width="232" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="600" y="72" width="232" height="64" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1"/>
+<text x="716.0" y="87.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">Continuous synth</text>
+<text x="716.0" y="102.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">runs all the time;</text>
+<text x="716.0" y="116.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">proximity, timer, freq;</text>
+<text x="716.0" y="130.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">slow stereo pan</text>
+<rect x="600" y="176" width="232" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="600" y="176" width="232" height="64" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1"/>
+<text x="716.0" y="198.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">Touch synth, 5 voices</text>
+<text x="716.0" y="213.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">one hit per touch;</text>
+<text x="716.0" y="227.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">freq, trigger</text>
+<rect x="960" y="120" width="168" height="72" rx="6" fill="#f5f5f5"/>
+<rect x="960" y="120" width="168" height="72" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1"/>
+<text x="1044.0" y="146.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">Mix</text>
+<text x="1044.0" y="161.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">sum of both layers,</text>
+<text x="1044.0" y="175.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">2 channels</text>
+<rect x="32" y="376" width="136" height="72" rx="6" fill="#f5f5f5"/>
+<rect x="32" y="376" width="136" height="72" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1"/>
+<text x="100.0" y="402.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">Inputs</text>
+<text x="100.0" y="417.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">sensor 0..1</text>
+<text x="100.0" y="431.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">touch gate</text>
+<text x="352" y="336" font-family="'Geist Mono', ui-monospace, monospace" font-size="8" font-weight="600" fill="#4f5d75" text-anchor="middle" letter-spacing="0.14em">MAPPING</text>
+<rect x="232" y="344" width="240" height="40" rx="6" fill="#f5f5f5"/>
+<rect x="232" y="344" width="240" height="40" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1"/>
+<text x="352.0" y="361.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">sensor</text>
+<text x="352.0" y="376.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">passed through unchanged</text>
+<rect x="232" y="392" width="240" height="40" rx="6" fill="#f5f5f5"/>
+<rect x="232" y="392" width="240" height="40" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1"/>
+<text x="352.0" y="409.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">touchGate</text>
+<text x="352.0" y="424.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">touch, delayed 4 ms</text>
+<rect x="232" y="440" width="240" height="40" rx="6" fill="#f5f5f5"/>
+<rect x="232" y="440" width="240" height="40" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1"/>
+<text x="352.0" y="457.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">root</text>
+<text x="352.0" y="472.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">same note logic, delayed 5.3 ms</text>
+<rect x="600" y="360" width="232" height="104" rx="6" fill="#f5f5f5"/>
+<rect x="600" y="360" width="232" height="104" rx="6" fill="#f1e6e2" stroke="#bf4520" stroke-width="1.6"/>
+<text x="716.0" y="388.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">nn.ar model</text>
+<text x="716.0" y="403.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">curve, timer, envelopes,</text>
+<text x="716.0" y="417.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">network and synth</text>
+<text x="716.0" y="431.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">are all inside</text>
+<text x="716.0" y="445.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">buffer 1024</text>
+<rect x="960" y="376" width="168" height="72" rx="6" fill="#f5f5f5"/>
+<rect x="960" y="376" width="168" height="72" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1"/>
+<text x="1044.0" y="409.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">Mono to both</text>
+<text x="1044.0" y="424.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">no stereo pan</text>
+<line x1="24" y1="512" x2="1136" y2="512" stroke="#bfc0c0"/>
+<rect x="24" y="526" width="20" height="12" rx="3" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+<text x="52" y="536" font-family="Geist, system-ui, sans-serif" font-size="11" font-weight="400" fill="#2d3142" text-anchor="start">SuperCollider node</text>
+<rect x="199" y="526" width="20" height="12" rx="3" fill="#f1e6e2" stroke="#bf4520" stroke-width="1.4"/>
+<text x="227" y="536" font-family="Geist, system-ui, sans-serif" font-size="11" font-weight="400" fill="#2d3142" text-anchor="start">The trained model</text>
+<text x="24" y="560" font-family="Geist, system-ui, sans-serif" font-size="11" font-weight="400" fill="#4f5d75" text-anchor="start">On a silent test server the model version responded about 50 ms later than the original.</text>
+<rect x="326.0" y="265" width="52" height="14" rx="2" fill="#f5f5f5"/>
+<text x="352" y="275" font-family="'Geist Mono', ui-monospace, monospace" font-size="8" font-weight="400" fill="#4f5d75" text-anchor="middle" letter-spacing="0.06em">TRIGGER</text>
+</svg>
+</div></section>
+</body>
+</html>

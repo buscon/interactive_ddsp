@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>From a SuperCollider sound to a playable model</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Geist, system-ui, sans-serif;background:#f5f5f5;color:#2d3142;padding:24px}
+section{max-width:1208px;margin:0 auto 48px}
+h1{font-family:'Instrument Serif', 'Noto Serif', serif;font-weight:400;font-size:28px;margin:0 0 16px 24px}
+.wrap{width:100%;overflow-x:auto}
+svg{width:100%;display:block}
+@media print{.wrap{overflow-x:visible}svg{min-width:0!important}section{break-inside:avoid}}
+</style>
+</head>
+<body>
+<section><h1>From a SuperCollider sound to a playable model</h1><div class="wrap">
+<svg viewBox="0 0 1112 632" style="min-width:1112px" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="training-title training-desc">
+<title id="training-title">From a SuperCollider sound to a playable model</title>
+<desc id="training-desc">Workflow from the original patch through recording, training, listening, export and testing inside Sentire.</desc>
+<defs><marker id="arrow-training" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker><marker id="arrow-accent-training" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker></defs>
+<rect width="100%" height="100%" fill="#f5f5f5"/>
+<rect x="16" y="32" width="1080" height="104" rx="8" fill="#ececec"/>
+<text x="28" y="52" font-family="'Geist Mono', ui-monospace, monospace" font-size="8" font-weight="600" fill="#4f5d75" text-anchor="start" letter-spacing="0.14em">DATA</text>
+<rect x="16" y="152" width="1080" height="104" rx="8" fill="#ececec"/>
+<text x="28" y="172" font-family="'Geist Mono', ui-monospace, monospace" font-size="8" font-weight="600" fill="#4f5d75" text-anchor="start" letter-spacing="0.14em">TRAINING</text>
+<rect x="16" y="288" width="1080" height="240" rx="8" fill="#ececec"/>
+<text x="28" y="308" font-family="'Geist Mono', ui-monospace, monospace" font-size="8" font-weight="600" fill="#4f5d75" text-anchor="start" letter-spacing="0.14em">IN USE</text>
+<path d="M340,84.0 L388,84.0" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-training)"/>
+<path d="M588,84.0 L636,84.0" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-training)"/>
+<path d="M240,120 L240,168" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-training)"/>
+<path d="M736,120 L736,168" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-training)"/>
+<path d="M340,204.0 L636,204.0" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-training)"/>
+<path d="M836,204.0 L884,204.0" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-training)"/>
+<path d="M1020,240 L1020,304" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-training)"/>
+<path d="M948,304 L948,280 Q948,272 940,272 L780,272 Q772,272 772,264 L772,240" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-training)"/>
+<path d="M884,340.0 L836,340.0" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-training)"/>
+<path d="M636,340.0 L588,340.0" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-training)"/>
+<path d="M388,340.0 L340,340.0" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-training)"/>
+<path d="M240,376 L240,440" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-training)"/>
+<path d="M340,476.0 L388,476.0" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow-training)"/>
+<rect x="140" y="48" width="200" height="72" rx="6" fill="#f5f5f5"/>
+<rect x="140" y="48" width="200" height="72" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1"/>
+<text x="240.0" y="74.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">Sentire patch</text>
+<text x="240.0" y="89.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">original sound</text>
+<text x="240.0" y="103.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">in SuperCollider</text>
+<rect x="388" y="48" width="200" height="72" rx="6" fill="#f5f5f5"/>
+<rect x="388" y="48" width="200" height="72" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1"/>
+<text x="488.0" y="74.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">Record dataset</text>
+<text x="488.0" y="89.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">20 takes x 60 s per sound</text>
+<text x="488.0" y="103.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">13 channels, synced</text>
+<rect x="636" y="48" width="200" height="72" rx="6" fill="#f5f5f5"/>
+<rect x="636" y="48" width="200" height="72" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1"/>
+<text x="736.0" y="74.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">Load and split</text>
+<text x="736.0" y="89.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">14 train, 3 validation</text>
+<text x="736.0" y="103.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">3 test takes stay sealed</text>
+<rect x="140" y="168" width="200" height="72" rx="6" fill="#f5f5f5"/>
+<rect x="140" y="168" width="200" height="72" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1"/>
+<text x="240.0" y="194.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">Write sound rules</text>
+<text x="240.0" y="209.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">voices, pitches, levels,</text>
+<text x="240.0" y="223.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">envelopes (by hand)</text>
+<rect x="636" y="168" width="200" height="72" rx="6" fill="#f5f5f5"/>
+<rect x="636" y="168" width="200" height="72" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1"/>
+<text x="736.0" y="194.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">Train</text>
+<text x="736.0" y="209.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">5 s crops</text>
+<text x="736.0" y="223.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">loss on three stems</text>
+<rect x="884" y="168" width="200" height="72" rx="6" fill="#f5f5f5"/>
+<rect x="884" y="168" width="200" height="72" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1"/>
+<text x="984.0" y="194.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">Validate</text>
+<text x="984.0" y="209.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">every 1000 steps</text>
+<text x="984.0" y="223.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">keeps the best model</text>
+<rect x="884" y="304" width="200" height="72" rx="6" fill="#f5f5f5"/>
+<rect x="884" y="304" width="200" height="72" rx="6" fill="#f1e6e2" stroke="#bf4520" stroke-width="1.6"/>
+<text x="984.0" y="330.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">Listen</text>
+<text x="984.0" y="345.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">recording and model,</text>
+<text x="984.0" y="359.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">you accept or reject</text>
+<rect x="636" y="304" width="200" height="72" rx="6" fill="#f5f5f5"/>
+<rect x="636" y="304" width="200" height="72" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1"/>
+<text x="736.0" y="330.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">Export for nn.ar</text>
+<text x="736.0" y="345.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">one .ts file per sound</text>
+<text x="736.0" y="359.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">streams in 4 ms frames</text>
+<rect x="388" y="304" width="200" height="72" rx="6" fill="#f5f5f5"/>
+<rect x="388" y="304" width="200" height="72" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1"/>
+<text x="488.0" y="330.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">Check the file</text>
+<text x="488.0" y="345.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">same output as the</text>
+<text x="488.0" y="359.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">Python model?</text>
+<rect x="140" y="304" width="200" height="72" rx="6" fill="#f5f5f5"/>
+<rect x="140" y="304" width="200" height="72" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1"/>
+<text x="240.0" y="330.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">Sentire environment</text>
+<text x="240.0" y="345.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">06_ddsp_models.scd</text>
+<text x="240.0" y="359.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">one entry per model</text>
+<rect x="140" y="440" width="200" height="72" rx="6" fill="#f5f5f5"/>
+<rect x="140" y="440" width="200" height="72" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1"/>
+<text x="240.0" y="466.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">Headless test</text>
+<text x="240.0" y="481.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">timing, loudness,</text>
+<text x="240.0" y="495.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">switching, CPU</text>
+<rect x="388" y="440" width="200" height="72" rx="6" fill="#f5f5f5"/>
+<rect x="388" y="440" width="200" height="72" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1"/>
+<text x="488.0" y="466.0" font-family="Geist, system-ui, sans-serif" font-size="12" font-weight="600" fill="#2d3142" text-anchor="middle">Play on your setup</text>
+<text x="488.0" y="481.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">real sensor and speakers</text>
+<text x="488.0" y="495.0" font-family="'Geist Mono', ui-monospace, monospace" font-size="9" font-weight="400" fill="#5a6580" text-anchor="middle">not yet done</text>
+<line x1="24" y1="552" x2="1088" y2="552" stroke="#bfc0c0"/>
+<rect x="24" y="566" width="20" height="12" rx="3" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1.4"/>
+<text x="52" y="576" font-family="Geist, system-ui, sans-serif" font-size="11" font-weight="400" fill="#2d3142" text-anchor="start">Step</text>
+<rect x="112" y="566" width="20" height="12" rx="3" fill="#f1e6e2" stroke="#bf4520" stroke-width="1.4"/>
+<text x="140" y="576" font-family="Geist, system-ui, sans-serif" font-size="11" font-weight="400" fill="#2d3142" text-anchor="start">Your decision point (still open for whisperingCanopy and mossAndMist)</text>
+<rect x="834.0" y="265" width="52" height="14" rx="2" fill="#f5f5f5"/>
+<text x="860.0" y="275" font-family="'Geist Mono', ui-monospace, monospace" font-size="8" font-weight="400" fill="#4f5d75" text-anchor="middle" letter-spacing="0.06em">RETRAIN</text>
+</svg>
+</div></section>
+</body>
+</html>

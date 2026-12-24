@@ -118,4 +118,5 @@ The CLAP and FAD metric tests download model checkpoints on first run.
 
 ## License
 
-Code is MIT (see `LICENSE`). The paper is CC BY 4.0.
+Code is MIT (see `LICENSE`), except `sc/sentire/06_ddsp_models.scd`, which is
+GPL-3.0-only (see `sc/sentire/LICENSE`). The paper is CC BY 4.0.
