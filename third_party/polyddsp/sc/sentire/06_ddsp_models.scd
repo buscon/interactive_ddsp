@@ -2,7 +2,8 @@
 // Copyright (C) the Sentire contributors
 // The note-picking code comes from the Sentire sounds (GPLv3). It was adapted
 // in December 2026 to feed DDSP models. This file is under GPLv3 (see LICENSE
-// next to it). The other files in third_party/polyddsp are MIT.
+// next to it). third_party/polyddsp is MIT, except the files in sc/sentire/
+// marked GPL-3.0-only.
 //
 // Trained DDSP models as Sentire sound environments.
 //
