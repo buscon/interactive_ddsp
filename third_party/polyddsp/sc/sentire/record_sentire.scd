@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) the Sentire contributors
 // This file uses the Sentire classes (GPLv3) and is under GPLv3 (see LICENSE
-// next to it). The other files in third_party/polyddsp are MIT.
+// next to it). third_party/polyddsp is MIT, except the files in sc/sentire/
+// marked GPL-3.0-only.
 //
 // Records a Sentire sound in the 13-channel format of README_MULTIVOICE.md,
 // driven by a simulated proximity sensor. Start it with record_sentire.sh;
@@ -47,7 +48,7 @@ var settle = 4, lead = 1, tail = 5;
 var silentPeak = 0.001, touchThreshold = 0.98, touchRise = 0.1;
 var channelMap = "0,1 master L/R | 2,3 sound environment L/R before effects (continuous+touch) | 4,5 continuous L/R | 6,7 touch L/R | 8 sensor 0..1 | 9 touch gate 0/1 | 10 root Hz | 11 mapped proximity | 12 timer s";
 
-var sentire, server, rec, controlFunction;
+var sentire, server, privateServer, rec, controlFunction;
 var takeName, splitOf, pieceDur, probePieces, drawRandom, randomPieces, makeCurve;
 var sidecarsIn, writeSplits, peaks;
 
@@ -232,10 +233,24 @@ Routine {
 		if (folder.split($/).any { arg part; part.toLower == "test" or: { part == "830737" } }) {
 			Error("the training loader refuses this folder name: %".format(folder)).throw;
 		};
+		// nothing is written before the takes already in the folder are checked
+		curves = (1..nTakes).collect { arg num; makeCurve.(num) };
+		// takes of an earlier run must belong to the same recording
+		sidecarsIn.value.do { arg j;
+			var curve = curves.detect { arg c; c[\name] == j["curve"] };
+			if (j["sound"] != stem) {
+				Error("% holds takes of another sound; use a new folder".format(folder)).throw;
+			};
+			if (curve.notNil and: { curve[\hash] != j["curve_hash"] or: { curve[\split] != j["split"] } }) {
+				Error("% was recorded with other settings; use a new folder".format(j["curve"])).throw;
+			};
+		};
+
 		File.mkdir(folder +/+ "proximity_curves");
 
 		// a private server, so other SuperCollider instances are not touched
-		Server.default = s = Server(\recordSentire, NetAddr("127.0.0.1", port));
+		privateServer = Server(\recordSentire, NetAddr("127.0.0.1", port));
+		Server.default = s = privateServer;
 		(sentireDir +/+ "main-headless.scd").load;
 		while { (g.isNil or: { g.controller.isNil }) and: { waited < 60 } } {
 			0.5.wait;
@@ -290,7 +305,6 @@ Routine {
 		soundHash = ("sha256sum " ++ soundFile.shellQuote).unixCmdGetStdOut.split($ )[0];
 		if (soundHash.size != 64) { Error("sha256sum failed for %".format(soundFile)).throw };
 
-		curves = (1..nTakes).collect { arg num; makeCurve.(num) };
 		curves.do { arg c;
 			File.use(folder +/+ "proximity_curves" +/+ (c[\name] ++ ".csv"), "w", { arg file;
 				file.write("time_s,sensor\n");
@@ -299,17 +313,6 @@ Routine {
 				};
 			});
 			c[\buffer] = Buffer.sendCollection(server, c[\values] ++ FloatArray[0.0], 1);
-		};
-
-		// takes of an earlier run must belong to the same recording
-		sidecarsIn.value.do { arg j;
-			var curve = curves.detect { arg c; c[\name] == j["curve"] };
-			if (j["sound"] != stem) {
-				Error("% holds takes of another sound; use a new folder".format(folder)).throw;
-			};
-			if (curve.notNil and: { curve[\hash] != j["curve_hash"] or: { curve[\split] != j["split"] } }) {
-				Error("% was recorded with other settings; use a new folder".format(j["curve"])).throw;
-			};
 		};
 
 		silentBuf = Buffer.sendCollection(server, FloatArray[0, 0], 1);
@@ -461,7 +464,8 @@ Routine {
 	if (sentire.notNil) {
 		try { sentire.oscInterface.stopFrontend };
 	};
-	try { Server.default.quit };
+	// not Server.default: before the private server exists that is another one
+	if (privateServer.notNil) { try { privateServer.quit } };
 	2.wait;
 	code.exit;
 }.play(AppClock);

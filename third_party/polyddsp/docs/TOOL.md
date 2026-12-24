@@ -14,6 +14,7 @@ environment. It prints every command it runs.
 - About 8 GB of disk space, most of it PyTorch.
 - An NVIDIA card with a driver new enough for CUDA 13.2. Without one, training
   runs on the processor, which is far too slow for a real model.
+- Free memory on the card: the example run reserved 7.15 GiB.
 - To play the model: SuperCollider, [nn.ar](https://github.com/elgiano/nn.ar)
   and Sentire.
 
@@ -61,7 +62,9 @@ and `train`. The later commands read it from the run folder.
 
 ## With your own recordings
 
-1. Record: [RECORDING.md](RECORDING.md). The file format is described in
+1. Record: [RECORDING.md](RECORDING.md). Its commands run from the repository
+   root; the commands on this page run from `third_party/polyddsp`.
+   whisperingCanopy cannot be recorded. The file format is described in
    [../README_MULTIVOICE.md](../README_MULTIVOICE.md).
 2. Train, without `--steps` (the default is 20000):
 
@@ -102,6 +105,9 @@ averages the noise over 32 runs. It gives up after one hour (`--timeout`, in
 seconds); that counts as a failure. `--data my_data` also checks with the
 controls of your val takes and takes longer.
 
+`--seconds` shortens the test controls (default 20). Use the default for a model
+you want to keep.
+
 It runs on the processor. The model does many very small calculations. On idle
 cores, 4 threads are about twice as fast (`--threads 4`), but when the cores are
 busy with other programs they are several times slower than 1 thread.
@@ -112,9 +118,6 @@ Every command runs its step with **1 processor thread**. To change that, set
 `OMP_NUM_THREADS` and `MKL_NUM_THREADS`; the tool keeps your values. `verify` also
 takes `--threads`. When you run scripts or tests of this folder without the tool,
 set both to 1 yourself.
-
-`--seconds` shortens the test controls (default 20). Use the default for a model
-you want to keep.
 
 ### install
 
@@ -147,4 +150,4 @@ and restart Sentire: [SENTIRE.md](SENTIRE.md).
 
 ## Licence
 
-MIT, except `sc/sentire/06_ddsp_models.scd`, which is GPL-3.0-only.
+MIT, except the files in `sc/sentire/` marked GPL-3.0-only.
