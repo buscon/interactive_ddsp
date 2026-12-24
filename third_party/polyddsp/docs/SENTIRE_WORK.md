@@ -20,6 +20,17 @@ The model files are not in git. These are the ones that were tested:
 | `mossAndMist.ts` | three slow movements switched on | `44bbc5ff33836402e96a3bb21caf7e04d53bf4cdcdb9c2a336d1f7bb4138e89f` |
 | `whisperingCanopy.ts` | retrain after the noise fix, step 7000 | `866978e88e2d428e04736aefd0bdcfb3b900dab64cb3a31fca609be3608274e3` |
 
+## Milestone: the clones work in Sentire (24 December 2026)
+
+The author ran the patch on a second computer and judged it by ear: it works
+pretty well, "an excellent clone". This is the first listening judgement of the
+models playing inside Sentire. It is one person's informal test. Which sounds,
+sensor and audio driver were used is not recorded.
+
+In the Sentire repository the models are now read from `sentire-models/` inside
+the Sentire folder. The copy of the patch in this repository still reads
+`~/sentire-models/`. Both accept `SENTIRE_DDSP_MODELS`.
+
 ## How it is wired
 
 - **Sensor:** the signal before the sound's proximity curve, which the model
@@ -92,6 +103,6 @@ four).
 
 ## Not done
 
-- Real sensor and audio hardware, real-time JACK, other buffer sizes, long
-  sessions.
-- Listening to the whisperingCanopy and mossAndMist sets.
+- A recorded test with the real sensor and audio hardware: which sounds, buffer
+  size, dropouts and long sessions.
+- Listening to the whisperingCanopy and mossAndMist comparison sets.
