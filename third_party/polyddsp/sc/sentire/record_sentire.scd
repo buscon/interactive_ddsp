@@ -245,6 +245,9 @@ Routine {
 				Error("% was recorded with other settings; use a new folder".format(j["curve"])).throw;
 			};
 		};
+		// makeCurve leaves a fixed seed behind; Sentire draws its front-end id
+		// (a folder in /tmp) from the same generator
+		thisThread.randSeed = Date.getDate.rawSeconds.asInteger;
 
 		File.mkdir(folder +/+ "proximity_curves");
 

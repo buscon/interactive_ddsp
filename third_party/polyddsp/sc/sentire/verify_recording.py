@@ -103,7 +103,8 @@ def check_take(path, split):
     need(len(curve) == round(dur * RATE), "curve CSV has the wrong length")
 
     for name, chans in (("master_left", [0]), ("master_right", [1]),
-                        ("continuous", [4, 5]), ("touch", [6, 7])):
+                        ("continuous_left", [4]), ("continuous_right", [5]),
+                        ("touch_left", [6]), ("touch_right", [7])):
         m[f"{name}_peak"] = round(float(np.abs(x[:, chans]).max()), 4)
         need(m[f"{name}_peak"] > SILENT, f"silent {name}")
     m["master_gap_s"] = max(master_gap(x[:, c], x[:, c + 2]) for c in (0, 1))

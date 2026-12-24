@@ -53,7 +53,7 @@ its path (the trainer refuses those).
 | `RECORD_SOUND` | file in `Sounds/`, without `.scd` | `02_forestPad` |
 | `RECORD_KEY` | name of its `SentireSoundEnvironment` (only for other sounds) | known for the three above |
 | `RECORD_TAKES` | number of takes, at least 2 | 20 |
-| `RECORD_SECONDS` | length of each take's curve, at least 30 | 60 |
+| `RECORD_SECONDS` | length of each take's curve, a whole number, at least 30 | 60 |
 | `RECORD_PORT` | SuperCollider server port | 57131 |
 
 Each take lasts about 15 s longer than its curve, so the default needs about
