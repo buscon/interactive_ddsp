@@ -4,6 +4,7 @@ __pycache__/
 .Python
 *.egg-info/
 .venv/
+.venv-export/
 .pytest_cache/
 
 # uv / pip
