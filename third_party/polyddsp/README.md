@@ -1,5 +1,8 @@
 # PolyDDSP
 
+**To train a Sentire sound and play it in SuperCollider, start at
+[docs/TOOL.md](docs/TOOL.md).**
+
 A PyTorch reimplementation of PolyDDSP — a polyphonic extension of
 [DDSP](https://arxiv.org/abs/2001.04643) that resynthesises polyphonic audio
 through a bank of differentiable harmonic + filtered-noise voices.
