@@ -31,6 +31,51 @@ In the Sentire repository the models are now read from `sentire-models/` inside
 the Sentire folder. The copy of the patch in this repository still reads
 `~/sentire-models/`. Both accept `SENTIRE_DDSP_MODELS`.
 
+## A model of the UwbSynth contact sound (24 December 2026)
+
+A fifth sound, `ddsp_uwbContact`, puts the model of the UwbSynth "contact" sound
+into Sentire: the sensor moves through its drone and bell, and a touch strikes
+the gong. The model is the one already trained on the UwbSynth design frozen at
+commit `811bca4` (`docs/contact_d/` in this repository): the three-channel
+variant, step 12000, SHA-256
+`ca7c66bfb8b418910883b673ece21b8397b0c227092e9e4d0999ff077b5210d8`. The model
+file is not published. The milestone record there says this variant fails a
+streaming check and needs a new run before live use. The check passed after a
+later change to the numerical precision of the model code, made after the
+failure was seen, with the same weights. That change is not in this repository
+yet.
+
+The sound file, `Sounds/07_uwb_models.scd`, is in the Sentire repository on
+branch `feature/sendOSC` and is not copied here. Neither is the export script
+that turned the checkpoint into the `.ts` file.
+
+How it is wired:
+
+- The model's proximity input is 0.36 with the hand away and 0.95 with the hand
+  on the sensor, inside the range it was trained on.
+- The model learned the gong when two people move apart. In Sentire it is struck
+  on touch, at most once per second. An option strikes it when the touch ends.
+- The model's tracking-validity input is always on here, so it keeps playing at its
+  far position. SuperCollider mutes it while the hand is away, except for a fade of
+  about 7 s after a strike.
+
+On a silent Linux test server with a simulated sensor, the live output was
+identical to the model run offline on the recorded inputs at periods 128, 256 and
+1024. It used 7 to 8.5 % of one core.
+
+The author then ran it on macOS with the real proximity sensor and with mouse
+simulation, and reported that it works and that everything feels perfect. The
+gong and the ring-out were not commented on separately. One person's informal
+test; audio buffer size not recorded.
+
+### Set aside
+
+The request was first read as playing the models inside UwbSynth itself. That
+work is kept locally and is not published: a file that swaps original and model
+sounds inside `uwb_synth` (review fixes not applied, measured test incomplete)
+and an nn.ar export of the two participant voice models, which do not count as
+passed because some of their checks could not be tested.
+
 ## How it is wired
 
 - **Sensor:** the signal before the sound's proximity curve, which the model
@@ -103,6 +148,6 @@ four).
 
 ## Not done
 
-- A recorded test with the real sensor: dropouts, long sessions and audio buffer
-  sizes other than 128.
+- Measured tests on real hardware: dropouts, long sessions and more audio buffer
+  sizes.
 - Listening to the whisperingCanopy and mossAndMist comparison sets.
