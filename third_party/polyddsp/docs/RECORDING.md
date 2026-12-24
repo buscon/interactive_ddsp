@@ -75,11 +75,23 @@ Needs Python with `numpy` and `soundfile` (the training environment has both).
 python third_party/polyddsp/sc/sentire/verify_recording.py ~/recordings/forestPad
 ```
 
-It fails on takes that are silent, cut short, clipped at the output, or whose
-sensor, touch gate and sound are not in step. Test takes are only opened with
+It fails on takes that are cut short or clipped at the output, that have a
+silent channel or a gap in one master channel, whose root note never changes, or
+whose sensor, touch gate and sound are not in step. Test takes are only opened with
 `--include-test`. The thresholds were tried on the three sounds above. The check
 of the touch sound against the gate has some slack: a sound that is off by less
 than about 0.15 s can pass.
+
+Not checked, so listen to some takes yourself:
+
+- gaps in the master shorter than 0.2 s, or while the sound before the effects
+  is silent or nearly silent (RMS below 1e-4);
+- whether the root frequency is the right note, or stops changing part way
+  through a take;
+- for sounds other than the three above, whether the root changes at all.
+
+The three sounds draw their notes at random, so in rare cases a good take keeps
+one note and is rejected. Delete its `.aiff` and `.json` and record it again.
 
 ## Train
 
@@ -97,5 +109,5 @@ needs a new sound description (see "Adding a new sound" in the same README).
 
 ## Licence
 
-The recorder and verifier in `third_party/polyddsp/sc/sentire/` are GPL-3.0-only
+The recorder, its launcher and the verifier in `third_party/polyddsp/sc/sentire/` are GPL-3.0-only
 (see `LICENSE` there), because the recorder uses the Sentire classes.

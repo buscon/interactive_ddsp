@@ -3,8 +3,8 @@
 
 Usage: python verify_recording.py <recording folder> [--include-test]
 
-Each take: 48 kHz float AIFF with 13 finite channels of the full length, not
-silent, not clipped, pre-effects mix = continuous + touch, sensor in step with
+Each take: 48 kHz float AIFF with 13 finite channels of the full length, no
+silent channel, no gap in a master channel, not clipped, a root that changes, pre-effects mix = continuous + touch, sensor in step with
 its curve CSV, touch gate, timer and touch sound in step with the sensor.
 Test takes are only opened with --include-test. Exit code 0 only if every take
 passes and splits.json lists at least one train and one val take.
@@ -26,6 +26,12 @@ RESIDUAL_DB = -60.0
 CLIPPED_FRACTION = 1e-4       # of master samples at full scale
 SENSOR_LAG_TOL = 0.15         # s around the server latency
 ONSET_RANGE = (-0.02, 0.15)   # s, touch sound after the touch gate
+WINDOW = SR // 20             # samples, for the master gap check
+GAP_WINDOWS = 4               # windows in a row (0.2 s) that make a gap
+GAP_INPUT = 1e-4              # RMS before effects above which master must sound
+GAP_RATIO = 0.02              # master RMS below this part of it is a gap
+# these sounds pick a new root note at touches (not always a different one)
+ROOT_CHANGES = ("02_forestPad", "03_harmonicSwarm", "05_moss_and_mist")
 
 
 def onset_offset(touch, rises):
@@ -45,6 +51,21 @@ def onset_offset(touch, rises):
     at = rises[:, None] + offsets[None, :]
     score = (level(at) - level(at - window)).mean(axis=0)
     return float(offsets[np.argmax(score)] / SR)
+
+
+def master_gap(master, before):
+    """Longest time in seconds in which a master channel is (nearly) silent
+    although the same channel before the effects is not."""
+    n = len(master) // WINDOW
+
+    def rms(a):
+        return np.sqrt((a[:n * WINDOW].astype(np.float64).reshape(n, WINDOW) ** 2).mean(1))
+
+    loud = rms(before)
+    gap = (loud > GAP_INPUT) & (rms(master) < GAP_RATIO * loud)
+    edges = np.diff(np.concatenate([[0], gap.astype(int), [0]]))
+    runs = np.flatnonzero(edges == -1) - np.flatnonzero(edges == 1)
+    return int(runs.max(initial=0)) * WINDOW / SR
 
 
 def check_take(path, split):
@@ -81,9 +102,12 @@ def check_take(path, split):
         return [f"truncated or padded: {m['seconds']} s, recorded {end} s"], m
     need(len(curve) == round(dur * RATE), "curve CSV has the wrong length")
 
-    for name, chans in (("master", [0, 1]), ("continuous", [4, 5]), ("touch", [6, 7])):
+    for name, chans in (("master_left", [0]), ("master_right", [1]),
+                        ("continuous", [4, 5]), ("touch", [6, 7])):
         m[f"{name}_peak"] = round(float(np.abs(x[:, chans]).max()), 4)
         need(m[f"{name}_peak"] > SILENT, f"silent {name}")
+    m["master_gap_s"] = max(master_gap(x[:, c], x[:, c + 2]) for c in (0, 1))
+    need(m["master_gap_s"] < GAP_WINDOWS * WINDOW / SR, "gap in the master")
     # only the master: the float stems before the effects may exceed full scale
     m["clipped"] = float((np.abs(x[:, :2]) >= 0.999).mean())
     need(m["clipped"] <= CLIPPED_FRACTION, "clipped")
@@ -119,6 +143,10 @@ def check_take(path, split):
     rises = np.flatnonzero(gate[1:] & ~gate[:-1]) + 1
     wanted = int(np.sum((curve[1:] >= THRESHOLD) & (curve[:-1] < THRESHOLD)))
     m["touches"] = len(rises)
+    notes = {round(float(root[r + 512])) for r in rises if r + 512 < len(root)}
+    m["root_notes"] = len(notes)
+    if meta.get("sound") in ROOT_CHANGES:
+        need(len(notes) > 1, "root frequency never changes")
     need(len(rises) == wanted and len(rises) > 0, f"{len(rises)} touches, curve has {wanted}")
     crossings = np.flatnonzero((sensor[1:] > THRESHOLD) & (sensor[:-1] <= THRESHOLD)) + 1
     lags = {int(r - crossings[crossings <= r][-1]) if (crossings <= r).any() else -1
