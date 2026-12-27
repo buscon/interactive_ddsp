@@ -85,14 +85,16 @@ sounds were later run on macOS with an audio buffer of 128 samples and judged by
 ear to work well. The sensor used is not recorded, and dropouts and long sessions
 were not measured.
 
-## Known issue in Sentire: the sound disappears
+## The sound disappears (fixed in the forestPad sound)
 
-When the original sounds are used, Sentire's master output can sometimes become
-invalid (NaN) and stay silent. This also happens without this file, and the models
-are then silent too. To recover, restart Sentire's effects:
+Sentire's master output could become invalid (NaN) and stay silent, also for the
+models. One cause was found: the original `forestPad` starts with a frequency of
+0 Hz for a moment, its noise filter `BPF` then outputs NaN, and the shared effects
+keep it. Sentire's `Sounds/02_forestPad.scd` now keeps the filter at 20 Hz or more.
+On Linux the unchanged sound produced NaN in 5 of 5 captures, the fixed one in 0 of 2.
+
+Other causes are not ruled out. To recover, restart Sentire's effects:
 
 ```supercollider
 fork { g.controller.effects.proxy.free; 2.wait; g.controller.effects.proxy.send }
 ```
-
-Where the first invalid value comes from is not known.
