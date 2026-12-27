@@ -90,9 +90,9 @@ files (lines 125–154,193–202,238–249).
    sender: source addresses can be spoofed. Any later network adapter needs
    separate authorization, loopback
    by default and explicit approval for wider exposure. Check model inputs in
-   order `[f0_Hz, proximity, touch_gate]`: proximity must equal one throughout
-   active touch; proximity alone is valid. Flag violations rather than rewriting
-   source events.
+    order `[f0_Hz, raw_proximity, touch_gate]`: Sentire touch derives from raw
+    proximity > 0.98. Account for the independently verified capture-path delay
+    rather than requiring exact unity or rewriting source events.
 3. **Test failure and publication paths.** Inject skipped arguments, ties,
    missing sequence numbers, malformed values, clock drift, failed verification,
    setup failure, interrupted writes and disk errors without opening a socket.

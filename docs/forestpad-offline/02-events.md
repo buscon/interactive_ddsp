@@ -33,6 +33,9 @@ conversion. `check_touch` itself must be a bool.
   alone is valid. An active final touch needs no invented release. The default
   checks schema and ordering only.
 
+This exact-unity check is a synthetic OSC fixture convention, not Sentire's
+raw-sensor touch rule (> 0.98); it cannot validate recorded detector timing.
+
 Success returns a tuple of frozen `Event` records in input order with float
 values. On failure, `InvalidBatch` (a `ValueError`) exposes the first failing
 zero-based `position` (`None` for configuration or batch errors) and
