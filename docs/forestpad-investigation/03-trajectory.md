@@ -31,6 +31,9 @@ readout convention, not a sensor detector threshold. At every active sample,
 including short touches, channel 11 must equal 1 (absolute and relative
 tolerance zero: the intended constant is exactly representable). Any
 proximity is allowed while inactive. No edge grace, shifting or repair.
+This is a synthetic-validator convention, not the Sentire detector rule:
+touch derives from raw sensor > 0.98, and the verified Dataset_v7 gate lags
+the raw sensor by 64 samples. Other capture paths require separate timing checks.
 
 Returned intervals are `[first active, first inactive)` in samples, with
 array boundaries at 0 and length. At least one interval must contain

@@ -33,7 +33,7 @@ only; deferred material needs fresh review before reuse.
 | `RECORDING_PLAN.md` | Defer until the proposed workflow and capture permissions are confirmed. |
 | `COLLABORATOR_GUIDE.md` | Use the generic synthetic pilot rewrite on the recovery branch. Keep the original local. |
 | `FORESTPAD_CHECKOUT_INVENTORY_PLAN.md` | Keep local as the scope and snapshot record. |
-| `FORESTPAD_CONTROL_SEMANTICS.md` | Defer. Distinguish historical raw sensor readings from the prospective model-input rule: proximity must equal 1 throughout touch; proximity without touch is valid. Verify coupling before claiming recorded controls comply. |
+| `FORESTPAD_CONTROL_SEMANTICS.md` | Historical recommendation superseded: Sentire touch derives from raw proximity > 0.98, not exact unity. Verify capture-path delay and preserve recorded controls. |
 | `FORESTPAD_HANDOFF_20261214.md` | Keep local as a dated handoff. |
 | `FORESTPAD_MILESTONE_20261214.md` | Retain as historical context. |
 | `FORESTPAD_NEXT_WORK_PLAN.md` | Defer until reconciled with current priorities and implementation. |

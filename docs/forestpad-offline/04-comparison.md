@@ -16,6 +16,9 @@ Historical input order remains **[root Hz, raw sensor, gate]**, channels
 **[10,8,9]**. Channel 11 is diagnostic mapped proximity only. The new
 fixture is not a historical input adapter. Do not validate, relabel or
 judge historical controls with these rules.
+Sentire derives touch from raw sensor > 0.98, not mapped proximity exactly 1.
+The verified Dataset_v7 recorded gate has a 64-sample delay; other paths must
+be timed independently.
 
 ## Timing and support
 

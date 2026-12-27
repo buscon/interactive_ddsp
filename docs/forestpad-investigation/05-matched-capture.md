@@ -75,14 +75,13 @@ At `polyddsp-fork@ced920c`, `polyddsp/train_multivoice.py:43,277` and
 gate] = [10, 8, 9]**. Hash and verify exact sample equality at model input.
 Never substitute ch11, planned values or regenerated controls.
 
-For **new synthetic takes only**, follow [03-trajectory](03-trajectory.md):
+For the **exact-unity synthetic fixture only**, follow [03-trajectory](03-trajectory.md):
 check binary ch9, active at ≥0.5, intervals `[first active, first inactive)`.
 Require ch11 exactly 1 at every active sample, including both edges of every
-touch. Proximity without touch is valid. The recorder's planned 0.98 crossing
-is not detector evidence. Verify attack, release, hysteresis, smoothing and
-tap timing independently. Whether both edges can satisfy coupling is unresolved.
-Stop if uncertain or violated; no grace, shifting, clamping or repair.
-Do not judge or modify historical controls.
+touch. Proximity without touch is valid. This fixture is not the detector rule:
+Sentire derives touch from raw sensor > 0.98. The verified Dataset_v7 recorded
+gate lags the raw sensor by 64 samples; check timing separately for other paths.
+Do not clamp, repair or judge recorded controls by the synthetic unity convention.
 
 Reject unequal lengths, wrong rate, nonfinite values, invalid control ranges,
 unexpected silence, clipping or unexplained discontinuities. Inspect audio
