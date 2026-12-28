@@ -172,7 +172,7 @@ class WildMapper(nn.Module):
                 power = p[0] * (1. - frac) + p[1] * frac
                 power = power * torch.pow(10., self.base.proximity_db(k.reshape(1))[0] / 10.)
                 power = self.tilt_background(power.reshape(1, 4), k.reshape(1))[0]
-                bgframes.append(10. * torch.log10(power.clamp(min=1e-12)) + (-3.0))
+                bgframes.append(10. * torch.log10(power.clamp(min=1e-12)) + (-4.0))
                 started, sched = self.scheduler.step(high, sched)
                 if started:
                     count, last = int(st[5]), int(st[6])
@@ -200,7 +200,7 @@ class WildMapper(nn.Module):
                         shape = self.shapes[int(st[slot + 1]), age] * torch.pow(10., tilt * h / 10.)
                         shape = shape / shape.sum().clamp(min=1e-30)
                         wp = wp + shape * self.near_power * torch.pow(10., (11. + 3. * h) / 10.) * amplitude ** 2
-                waveframes.append(10. * torch.log10(wp.clamp(min=1e-12)) + (-3.0))
+                waveframes.append(10. * torch.log10(wp.clamp(min=1e-12)) + (-4.0))
                 ticks = int(torch.round((.5 + .5 * k) * 4294967296.))
                 total = int(torch.round(frac * 4294967296.)) + ticks
                 put(st, 13, whole + total // 4294967296)
