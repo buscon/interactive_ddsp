@@ -189,6 +189,7 @@ class SeaWavesWild(nn.Module):
         them while waiting for the seed (nn.ar: ``warmup: 3``, before it starts
         to play), with a touch so that the wave code runs too. No effect on the
         sound: the state is put back."""
+        n = min(n, 256 * self.hop)
         kept = (self.map_state, self.tails, self.quiet, self.envelope_state)
         gate = torch.ones(1, n, device=self.out_fifo.device)
         gate[:, :n // 2] = 0.0

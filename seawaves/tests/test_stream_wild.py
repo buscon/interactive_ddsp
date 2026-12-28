@@ -161,3 +161,75 @@ def test_master_first_touch_partial_release_and_proximity_opening():
     _, state = envelope(torch.zeros(1, 50), torch.zeros(1, 50), state)
     bg, state = envelope(torch.ones(1, 1), torch.zeros(1, 1), state)
     assert 0 < float(bg[0, 0]) < float(bg[0, -1]) < 1
+
+
+def test_oversized_unseeded_warmup_is_bounded_and_restores_state(monkeypatch):
+    m = new_model()
+    before = [m.map_state.clone(), m.envelope_state.clone(), m.tails.clone(), m.quiet.clone()]
+    sizes = []
+    original = m.synth.forward
+
+    def observe(mags, noise, tail):
+        sizes.append(mags.shape[1])
+        return original(mags, noise, tail)
+
+    monkeypatch.setattr(m.synth, "forward", observe)
+    with torch.inference_mode():
+        y = m(torch.zeros(1, 3, 513 * 192))
+    assert torch.count_nonzero(y) == 0
+    assert sizes and max(sizes) <= 256
+    for a, b in zip(before, [m.map_state, m.envelope_state, m.tails, m.quiet]):
+        assert torch.equal(a, b)
+    sizes.clear()
+    m.dry_run(513 * 192)
+    assert sizes and max(sizes) <= 256
+    for a, b in zip(before, [m.map_state, m.envelope_state, m.tails, m.quiet]):
+        assert torch.equal(a, b)
+
+
+def test_rendered_wave_has_finite_fir_tail_then_stops():
+    m = torch.jit.script(new_model())
+    x = torch.zeros(1, 3, 280 * 192)
+    x[:, 0] = 123
+    x[:, 1] = 1.
+    x[:, 2] = 1.
+    with torch.inference_mode():
+        wave = m.forward_stems(x)[0, 1]
+    # Frame 250 is the first with zero new event input; FIFO adds one hop.
+    tail = wave[251 * 192:271 * 192]
+    assert torch.isfinite(tail).all()
+    assert torch.count_nonzero(tail) > 0
+    assert torch.count_nonzero(wave[271 * 192:]) == 0
+
+
+def test_synthetic_transient_metrics_for_onset_reentry_and_reset():
+    m = torch.jit.script(new_model())
+    prefix = torch.zeros(1, 3, 140 * 192)
+    prefix[:, 0] = 123
+    prefix[:, 1, :80 * 192] = .5
+    prefix[:, 2, 80 * 192] = 1.
+    # 25 frames of master release followed by a counterfactual held touch.
+    prefix[:, 2, 106 * 192] = 1.
+    y = run(m, prefix, [512, 1024])[0, 0]
+    m.set_reset(1.)
+    suffix = torch.zeros(1, 3, 4 * 192)
+    suffix[:, 0] = 123
+    reset_y = run(m, suffix, [193])[0, 0]
+    windows = {
+        "steady": (y[55 * 192:75 * 192], y[55 * 192 - 1]),
+        "onset": (y[81 * 192:85 * 192], y[81 * 192 - 1]),
+        "partial_release_reentry": (y[107 * 192:111 * 192], y[107 * 192 - 1]),
+        "reset": (reset_y[:192], y[-1]),
+    }
+    metrics = {}
+    for name, (window, before) in windows.items():
+        window = window.double()
+        delta = torch.diff(torch.cat([before.double().view(1), window]))
+        taper = torch.hann_window(window.numel(), dtype=window.dtype)
+        spectrum = torch.fft.rfft(window * taper)
+        frequency = torch.fft.rfftfreq(window.numel(), 1 / 48000.)
+        high = 2 * spectrum[frequency >= 4000].abs().square().sum() / (
+            window.numel() * taper.square().sum())
+        metrics[name] = (float(delta.abs().max()), float(delta.square().mean()), float(high))
+        assert torch.isfinite(delta).all() and torch.isfinite(high) and float(high) > 0
+    print("synthetic transient (max diff, mean squared diff, 4kHz+ Hann power):", metrics)

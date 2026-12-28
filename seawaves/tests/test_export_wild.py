@@ -1,4 +1,5 @@
 import os
+import fcntl
 import hashlib
 import json
 import subprocess
@@ -85,6 +86,66 @@ def test_synthetic_export_and_input_drift(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="hash mismatch"):
         build_wild.export(parent / "drift", trusted_writer=True)
     assert not (parent / "drift").exists()
+
+
+@pytest.mark.parametrize("mutation", ["reset", "latency", "playing"])
+def test_corrupt_serialized_state_rejected_before_reservation(tmp_path, monkeypatch, mutation):
+    build_wild, parent = fixture_export(tmp_path, monkeypatch)
+    original_save = torch.jit.save
+
+    def save_corrupt(model, destination, *args, **kwargs):
+        if mutation == "reset":
+            model.set_reset(1.)
+        elif mutation == "latency":
+            model.out_fifo = torch.zeros(2, 193)
+        else:
+            model.playing = torch.ones_like(model.playing)
+            model.envelope_state = torch.tensor([[1., 1., 0., 0.]], dtype=torch.float64)
+        return original_save(model, destination, *args, **kwargs)
+
+    monkeypatch.setattr(torch.jit, "save", save_corrupt)
+    destination = parent / "invalid"
+    with pytest.raises(RuntimeError, match="validation"):
+        build_wild.export(destination, trusted_writer=True)
+    assert not destination.exists()
+
+
+@pytest.mark.parametrize("fault", ["seed_only", "delayed", "reset_tail"])
+def test_behavioral_validation_rejects_faults_with_pristine_state(tmp_path, monkeypatch, fault):
+    build_wild, parent = fixture_export(tmp_path, monkeypatch)
+    original_load = torch.jit.load
+
+    class FaultyOutput:
+        def __init__(self, model):
+            self.model = model
+            self.reset = False
+
+        def __getattr__(self, name):
+            return getattr(self.model, name)
+
+        def eval(self):
+            self.model.eval()
+            return self
+
+        def set_reset(self, value):
+            self.reset = True
+            return self.model.set_reset(value)
+
+        def __call__(self, x):
+            y = self.model(x)
+            if fault == "seed_only" and float(x[0, 0, 0]) == 1 and not torch.any(x[:, 1:]):
+                y[..., -1] = .25
+            elif fault == "delayed" and torch.any(x[:, 2]):
+                y = torch.cat([torch.zeros_like(y[..., :1]), y[..., :-1]], dim=-1)
+            elif fault == "reset_tail" and self.reset:
+                y[..., -1] = .25
+            return y
+
+    monkeypatch.setattr(torch.jit, "load", lambda *args, **kwargs: FaultyOutput(original_load(*args, **kwargs)))
+    destination = parent / "invalid_behavior"
+    with pytest.raises(RuntimeError, match="model validation failed"):
+        build_wild.export(destination, trusted_writer=True)
+    assert not destination.exists()
 
 
 def test_invalid_bank_is_rejected():
@@ -256,6 +317,20 @@ def test_cooperating_exporters_serialize(tmp_path, monkeypatch):
     build_wild, parent = fixture_export(tmp_path, monkeypatch)
     barrier = threading.Barrier(2)
     results = []
+    locked = []
+    verify = build_wild._verified_inputs
+
+    def inspect_lock():
+        fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            locked.append(True)
+        finally:
+            os.close(fd)
+        return verify()
+
+    monkeypatch.setattr(build_wild, "_verified_inputs", inspect_lock)
 
     def attempt():
         barrier.wait()
@@ -271,6 +346,7 @@ def test_cooperating_exporters_serialize(tmp_path, monkeypatch):
     for thread in threads:
         thread.join()
     assert sorted(results) == ["exists", "ok"]
+    assert locked
 
 
 def test_persistent_replacement_detected_without_deleting_it(tmp_path, monkeypatch):

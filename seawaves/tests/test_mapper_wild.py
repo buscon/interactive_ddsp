@@ -1,3 +1,4 @@
+import pytest
 import torch
 
 
@@ -218,3 +219,67 @@ def test_background_adapter_matches_v2():
                                    old.background_power(17, pos, 200), rtol=0, atol=0)
     values = torch.linspace(0, 1, 21, dtype=torch.float64)
     torch.testing.assert_close(new.proximity_db(values), old.proximity_db(values), rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("value", [.1, .49999997])
+@pytest.mark.parametrize("frames", [1, 10000])
+def test_scripted_background_ticks_match_independent_integer_oracle(value, frames):
+    from seawaves.common.controls_wild import WildMapper
+
+    mapper = torch.jit.script(WildMapper(fixture_bank()))
+    state = mapper.initial_state(1, 7)
+    sample = torch.tensor(value, dtype=torch.float32)
+    ticks_per_frame = round((.5 + .5 * float(sample)) * 4294967296)
+    for start in range(0, frames, 256):
+        size = min(256, frames - start)
+        control = sample.expand(1, size)
+        _, _, state = mapper(control, torch.zeros_like(control), state)
+    whole, remainder = divmod(ticks_per_frame * frames, 4294967296)
+    assert int(state[0, 13]) == whole
+    assert 0. <= float(state[0, 14]) < 1.
+    assert float(state[0, 14]) * 4294967296 == remainder
+
+
+def test_scripted_onset_intensity_keeps_float64_precision():
+    from seawaves.common.controls_wild import WildMapper
+
+    mapper = torch.jit.script(WildMapper(fixture_bank()))
+    state = mapper.initial_state(1, 7)
+    _, _, state = mapper(torch.ones(1, 563), torch.ones(1, 563), state)
+    slot = 7 if int(state[0, 7]) == 562 else 10
+    assert int(state[0, slot]) == 562
+    assert float(state[0, slot + 2]) == 562 / 7500
+
+
+@pytest.mark.parametrize(("peak", "crest"), [(0, 0), (30, 30), (59, 59)])
+def test_distinct_early_middle_and_final_crests(peak, crest):
+    from seawaves.common.controls_wild import WildMapper
+
+    wave = torch.full((1, 80, 4), -40.)
+    wave[:, 60:] = 50.  # invalid padding must not affect crest selection
+    if peak == 30:
+        wave[0, 20] = torch.tensor([0., -10., -20., -30.])
+        wave[0, 39] = torch.tensor([0., -10., -20., -30.])
+        wave[0, 30] = torch.tensor([-10., -10., -40., -40.])
+    else:
+        wave[0, peak] = torch.tensor([0., -10., -20., -30.])
+    mapper = WildMapper({"background": torch.full((80, 4), -36.),
+                         "waves": wave, "wave_len": torch.tensor([60])})
+    expected = torch.pow(10., wave[0, crest].double() / 10.)
+    expected /= expected.sum()
+    torch.testing.assert_close(mapper.shapes[0, 0], expected, atol=1e-12, rtol=0)
+
+
+def test_exact_cosine_squared_decay_power_checkpoints():
+    import math
+    from seawaves.common.controls_wild import WildMapper
+
+    mapper = torch.jit.script(WildMapper(fixture_bank()))
+    gate = torch.zeros(1, 251)
+    gate[0, 0] = 1
+    _, wave, _ = mapper(torch.ones_like(gate), gate, mapper.initial_state(1, 7))
+    power = torch.pow(10., wave[0].double() / 10.).sum(-1)
+    for age in (0, 50, 125, 200, 240):
+        assert float(power[age] / power[0]) == pytest.approx(
+            math.cos(math.pi * age / 500.) ** 4, rel=2e-6)
+    assert float(power[250] / power[0]) < 1e-8

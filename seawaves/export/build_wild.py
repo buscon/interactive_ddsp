@@ -4,6 +4,7 @@ import fcntl
 import hashlib
 import io
 import json
+import math
 import os
 import subprocess
 from pathlib import Path
@@ -11,7 +12,7 @@ from pathlib import Path
 import torch
 
 from seawaves.export.build_v2 import source_state
-from seawaves.export.nnar_wild import SeaWavesWild
+from seawaves.export.nnar_wild import DRY_RUNS, NEVER, SeaWavesWild
 
 ROOT = Path("/home/marcello/data/seawaves_ddsp")
 PARENT = ROOT / "candidates"
@@ -188,6 +189,59 @@ def validate_bank(bank, template):
         raise ValueError("invalid wave lengths")
 
 
+def validate_serialized(data, gain_db):
+    """Validate a serialized model without changing the saved bytes."""
+    def require(condition, message):
+        if not condition:
+            raise RuntimeError(f"model validation failed: {message}")
+
+    def load():
+        return torch.jit.load(io.BytesIO(data), map_location="cpu").eval()
+
+    model = load()
+    require(list(model.forward_params.tolist()) == [3, 1, 1, 1]
+            and list(model.reset_params.tolist()) == [2]
+            and list(model.get_methods()) == ["forward"]
+            and list(model.get_attributes()) == ["reset"]
+            and model.sr == 48000 and model.hop == model.latency_samples == 192,
+            "ABI")
+    require(math.isclose(model.gain, 10. ** (gain_db / 20.), rel_tol=1e-9), "gain")
+    require(model.get_reset() == 0., "reset value is not pristine")
+    for name, value in (("playing", 0), ("resets", 0), ("dry_left", DRY_RUNS), ("quiet", NEVER)):
+        require(int(getattr(model, name)) == value, f"initial {name}")
+    require(tuple(model.in_fifo.shape) == (3, 0), "input FIFO")
+    require(tuple(model.out_fifo.shape) == (2, 192), "output FIFO")
+    require(torch.equal(model.map_state, model.mapper.initial_state(1, 0)), "mapper state")
+    require(torch.equal(model.envelope_state, model.envelope.initial_state(1)), "envelope state")
+    require(torch.equal(model.tails, model.synth.initial_tail(2)), "filter tails")
+    require(torch.count_nonzero(model.out_fifo) == 0, "output FIFO not silent")
+    with torch.inference_mode():
+        for seed in (0., 1.):
+            for n in (1, 191, 193, 1024, 48000):
+                x = torch.zeros(1, 3, n)
+                x[:, 0] = seed
+                y = model(x)
+                require(y.shape == (1, 1, n) and bool(torch.isfinite(y).all())
+                        and torch.count_nonzero(y) == 0, "seed-only silence")
+
+    model = load()
+    x = torch.zeros(1, 3, 8 * 192)
+    x[:, 0] = 1.
+    x[:, 2] = 1.
+    with torch.inference_mode():
+        y = model(x)
+    heard = torch.nonzero(y[0, 0]).flatten()
+    require(bool(torch.isfinite(y).all()) and heard.numel() > 0 and int(heard[0]) == 192,
+            "latency is not exactly 192 samples")
+    require(model.set_reset(1.) == 0, "reset failed")
+    silent = torch.zeros(1, 3, 3 * 192)
+    silent[:, 0] = 1.
+    with torch.inference_mode():
+        y = model(silent)
+    require(bool(torch.isfinite(y).all()) and torch.count_nonzero(y[..., 192:]) == 0,
+            "output after reset fade is not silent")
+
+
 def export(folder, *, trusted_writer=False):
     """Build only in the independently pinned production candidates directory."""
     if trusted_writer is not True:
@@ -216,29 +270,7 @@ def export(folder, *, trusted_writer=False):
         encoded = io.BytesIO()
         torch.jit.save(model, encoded)
         data = encoded.getvalue()
-        check = torch.jit.load(io.BytesIO(data)).eval()
-        if (list(check.forward_params.tolist()) != [3, 1, 1, 1]
-                or list(check.reset_params.tolist()) != [2]
-                or list(check.get_methods()) != ["forward"]
-                or list(check.get_attributes()) != ["reset"]
-                or check.sr != 48000 or check.hop != 192 or check.latency_samples != 192):
-            raise RuntimeError("invalid model ABI")
-        x = torch.zeros(1, 3, 576)
-        x[:, 0] = 1
-        x[:, 2] = 1
-        with torch.inference_mode():
-            y = check(x)
-        if (y.shape != (1, 1, 576) or not bool(torch.isfinite(y).all())
-                or torch.count_nonzero(y[..., :192]) or not torch.count_nonzero(y[..., 192:])):
-            raise RuntimeError("model validation failed")
-        if check.set_reset(1.) != 0:
-            raise RuntimeError("model reset failed")
-        silent = torch.zeros(1, 3, 192 * 3)
-        silent[:, 0] = 1
-        with torch.inference_mode():
-            after = check(silent)
-        if not bool(torch.isfinite(after).all()):
-            raise RuntimeError("model reset output is nonfinite")
+        validate_serialized(data, 1.7575876641916413)
         if _verified_inputs() != inputs or source_state(folder) != source:
             raise RuntimeError("input or source drift")
         _rewalk(chain)

@@ -184,7 +184,7 @@ class WildMapper(nn.Module):
                         raise RuntimeError("wild voice cap exceeded")
                     put(st, slot, pos)
                     put(st, slot + 1, wave)
-                    st[slot + 2] = float(int(sched[0])) / 7500.
+                    st[slot + 2].fill_(float(int(sched[0])) / 7500.)
                     put(st, 4, pos)
                     put(st, 5, count + 1)
                     put(st, 6, wave)
@@ -204,7 +204,7 @@ class WildMapper(nn.Module):
                 ticks = int(torch.round((.5 + .5 * k) * 4294967296.))
                 total = int(torch.round(frac * 4294967296.)) + ticks
                 put(st, 13, whole + total // 4294967296)
-                st[14] = float(total % 4294967296) / 4294967296.
+                st[14].fill_(float(total % 4294967296) / 4294967296.)
                 put(st, 1, pos + 1)
                 st[2] = k
                 st[3] = float(high)
