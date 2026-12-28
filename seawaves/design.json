@@ -1,0 +1,19 @@
+{
+  "bank_files": ["Beach.7"],
+  "highpass_hz": 40.0,
+  "source_rms_dbfs": -26.0,
+  "sensor_smoothing_ms": 200.0,
+  "proximity_gain_db": [[0.0, -20.0], [0.5, -9.0], [1.0, 0.0]],
+  "far_extra_attenuation_db": [0.0, 0.0, -6.0, -12.0],
+  "wave_peak_over_near_bg_db": 8.0,
+  "wave_min_s": 3.0,
+  "wave_min_prominence_db": 5.0,
+  "wave_max_s": 10.0,
+  "wave_fade_in_s": 0.3,
+  "wave_fade_out_s": 1.5,
+  "wave_max_voices": 2,
+  "wave_refractory_s": 0.5,
+  "background_crossfade_s": 4.0,
+  "listening_target_dbfs": -23.0,
+  "peak_ceiling_dbfs": -1.0
+}
