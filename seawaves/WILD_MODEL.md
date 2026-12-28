@@ -118,6 +118,7 @@ Synthetic tests cannot establish the true candidate's headroom. The −1 dBFS
 pre-clamp target and zero clipping must be measured for the actual bank and the
 full reviewed acceptance matrix during the separately authorized export and
 comparison. That check covers one seed only (1234567): in a reviewer's in-memory
-test with the −3 dB output offset, Wild exceeded −1 dBFS in 16 of 24 other seeds
-and clipped a few samples in 3 of them (V2: 5 and 2). Immediate onset, filter ringing and reset continuation need
+test of scenarios 05 and 09 (stream `both`) with the −3 dB output offset, Wild
+exceeded −1 dBFS in 16 of 24 other seeds and clipped a few samples in 3 of them
+(V2: 5 and 2). Immediate onset, filter ringing and reset continuation need
 listening evaluation, particularly clicks and loudness.
