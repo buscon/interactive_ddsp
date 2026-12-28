@@ -10,7 +10,7 @@ The user approved lowering Wild by 1 dB, from a -3 dB to a -4 dB output offset,
 to reduce the clipping risk with other seeds (commit `7a096bf`). The -3 dB
 outputs (`…20261228b`, model `82ed7962…`) are **superseded but kept**. The
 failed first export (`candidates/` and `listening/v2-wild-20261228`, model
-`ee0a9ee4…`, 4 Wild headroom checks failed) is superseded and is being deleted
+`ee0a9ee4…`, 4 Wild headroom checks failed) is superseded and was deleted
 at the user's request.
 
 Source commit: `7a096bfe24c5628ddfd3a80a9453ee0a2a079855` (worktree clean during
