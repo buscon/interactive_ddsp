@@ -67,6 +67,13 @@ voices/tails, but does not bypass this refractory interval. Two slots suffice.
 The continuous-hold oracle starts at frames 0, 562, …, 2500, 5000 and 7500;
 31 starts occur through 7500 and 47 through 10000.
 
+Limitation: the gate has no hysteresis, so one low pooled frame (4 ms) resets
+the hold age and the 30 s build-up starts again. With a dropout every 2 s the
+hold would hardly get wilder. This needs a live check with the real sensor.
+
+`design.json` still holds V2 values that Wild does not use, such as
+`wave_peak_over_near_bg_db` and the wave fades.
+
 `C=.6*cos(2*pi*31*a/250)+.4*cos(2*pi*47*a/250)`,
 `R=1-.15*h*(1-C)*min(a/25,1)`, `A=E*R`; total band power, before the −3 dB
 offset, is near-background median `Pnear * 10**((11+3*h)/10) * A²`. The
@@ -111,12 +118,12 @@ precondition.
 Reference V2, original model, bank, stats and design hashes are pinned;
 the exact verified bank, stats and design bytes are parsed, and input hashes
 and source status are checked for drift. It scripts and reloads in memory
-before writing. There is no production export in Task 2. Run the separate
-comparison and independent review before considering deployment.
+before writing. The
+production export, its comparison results and limits are recorded in
+`docs/seawaves/V2_WILD_EXPORT.md`. Nothing is deployed.
 
 Synthetic tests cannot establish the true candidate's headroom. The −1 dBFS
-pre-clamp target and zero clipping must be measured for the actual bank and the
-full reviewed acceptance matrix during the separately authorized export and
+pre-clamp target and zero clipping are measured on the actual bank by the export
 comparison. That check covers one seed only (1234567): in a reviewer's in-memory
 test of scenarios 05 and 09 (stream `both`) with the −3 dB output offset, Wild
 exceeded −1 dBFS in 16 of 24 other seeds and clipped a few samples in 3 of them
