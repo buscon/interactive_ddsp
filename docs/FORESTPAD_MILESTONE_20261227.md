@@ -50,6 +50,11 @@ Arturia MiniFuse 4, 128 samples, the new model, without the real sensor. One
 listener, informal: no audible problem, and it reacts the same way as the original
 sound. Dropouts, invalid values and duration were not measured.
 
+Second test, 28 December, same listener, on their Mac: "sounds great, everything is
+perfect, really it sounds like the original, I cannot tell the difference." The
+listener calls this a major milestone. Informal, not a blind comparison. Model
+checksum, sensor, audio settings and duration were not reported for this run.
+
 ## One processor thread
 
 The model run in Python on a 24-core Linux computer, 940 blocks of 1024 samples
