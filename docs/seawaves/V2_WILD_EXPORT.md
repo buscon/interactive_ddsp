@@ -61,7 +61,7 @@ Seed 1234567, 48 kHz, callbacks of 1024 samples, latency 192 samples, gain
 
 Own script, not `compare_wild` functions; windows are control time plus 192
 samples. "Old" means the superseded first export. Scripts and logs of this run:
-`/home/marcello/data/seawaves_ddsp/tmp/task4c/`. Scripts of the first run are in
+`/home/marcello/data/seawaves_ddsp/records/20261228-task4b/task4c-scratch/`. Scripts of the first run are in
 `/home/marcello/data/seawaves_ddsp/records/20261228-task4/task4-scratch/`.
 
 ### Peaks
@@ -173,14 +173,20 @@ My audio onset detector (20 ms power jump above 6 dB) finds 3, 3, 5, 5, 7, 7,
 count depends on the threshold (3 dB gives 60, 9 dB gives 42). The V2 stem is
 exactly zero in the late windows: V2 does not repeat waves during a hold.
 
-### Roughness and the 30 s cap (not re-measured)
+### Roughness and the 30 s cap
 
-Measured by the Opus review of the **first** export, on the **old** model: the
-31/47 Hz roughness grows steadily, above 1 kHz to 1.39 dB of a designed 1.54 dB
-and full band to 0.93 dB; after 30 s the wave interval stays at 0.624 s and
-brightness and onset level stop rising. The new model adds the 25-frame
-roughness ramp and a steeper onset target; these numbers were not re-measured
-on it.
+Measured by the Opus check of this re-export on the new model. Roughness slope
+in dB over the hold:
+
+| Window | 0-10 s | 10-20 s | 20-30 s | 30-40 s |
+|---|---|---|---|---|
+| Above 1 kHz | 0.05 | 0.77 | 0.94 | 1.44 |
+| Full band | -0.01 | 0.41 | 0.80 | 0.99 |
+| Design | 0.21 | 0.70 | 1.23 | 1.53 |
+
+The growth is present but subtle. After 30 s the wave interval stays at 156-157
+frames (about 0.625 s), the level difference from the first export stays at
+-1.32 dB and brightness is within about 0.1 dB of it.
 
 ### Onset level
 
@@ -224,5 +230,10 @@ copies were read back and equal float32(source x gain).
   `06_interaction_scripted`. It also flags `proximity_only` streams, which are
   counterfactual by design.
 * `proximity_only` and `touch_only` are counterfactual isolated controls.
+* **A touch dropout restarts the 30 s build-up.** One 4 ms frame with proximity
+  at or below 0.98 resets the hold; the rule has no hysteresis. Whether the real
+  sensor dips like this during a hold has not been tested.
+* A new touch within 0.5 s of the last wave starts no wave; if it is then held,
+  the next wave comes after about 2.25 s.
 * The export relies on the trusted-writer precondition; it does not protect
   against another process of the same user.

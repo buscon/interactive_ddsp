@@ -4,6 +4,7 @@ The initial import preserves the V2 exporter, model, their dependencies and
 four V2 test modules byte for byte from `f75eb8a00ef68cdb21b87ed38f0d990441f65537`
 on `orch/seawaves-v2`. The source's `seawaves/MIGRATION.md` traces the earlier
 PolyDDSP work to `orch/seawaves-ddsp` at `c40d532ef8dcf4d2d91547e6e46053d0e658f345`.
+`ATTRIBUTION.md` has since gained one line naming the Wild derivative.
 Retain `POLYDDSP_LICENSE.txt` and carry `ATTRIBUTION.md` with derived models
 and recordings, documenting further changes.
 
