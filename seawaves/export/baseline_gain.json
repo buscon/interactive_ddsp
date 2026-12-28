@@ -1,0 +1,6 @@
+{
+  "listening_set": "phase1_v3",
+  "version": "B_noise",
+  "gain_db": 1.7575876641916413,
+  "provenance": "Baseline B loudness-matching gain from phase1_v3/key.json; not the source preparation gain."
+}
