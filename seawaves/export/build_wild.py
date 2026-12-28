@@ -217,6 +217,15 @@ def validate_serialized(data, gain_db):
     require(torch.count_nonzero(model.out_fifo) == 0, "output FIFO not silent")
     with torch.inference_mode():
         for seed in (0., 1.):
+            for n in (1, 191, 193, 576, 1024, 48000):
+                fresh = load()
+                x = torch.zeros(1, 3, n)
+                x[:, 0] = seed
+                y = fresh(x)
+                require(y.shape == (1, 1, n) and bool(torch.isfinite(y).all())
+                        and torch.count_nonzero(y) == 0, "fresh seed-only silence")
+        # Also retain the original sequence, including accumulated warmup.
+        for seed in (0., 1.):
             for n in (1, 191, 193, 1024, 48000):
                 x = torch.zeros(1, 3, n)
                 x[:, 0] = seed
@@ -230,6 +239,7 @@ def validate_serialized(data, gain_db):
     x[:, 2] = 1.
     with torch.inference_mode():
         y = model(x)
+    require(y.shape == (1, 1, x.shape[2]), "touch output shape")
     heard = torch.nonzero(y[0, 0]).flatten()
     require(bool(torch.isfinite(y).all()) and heard.numel() > 0 and int(heard[0]) == 192,
             "latency is not exactly 192 samples")
@@ -238,6 +248,7 @@ def validate_serialized(data, gain_db):
     silent[:, 0] = 1.
     with torch.inference_mode():
         y = model(silent)
+    require(y.shape == (1, 1, silent.shape[2]), "reset output shape")
     require(bool(torch.isfinite(y).all()) and torch.count_nonzero(y[..., 192:]) == 0,
             "output after reset fade is not silent")
 

@@ -1,6 +1,7 @@
 import os
 import fcntl
 import hashlib
+import io
 import json
 import subprocess
 import threading
@@ -10,6 +11,37 @@ import pytest
 import torch
 
 from seawaves.tests.test_mapper_wild import fixture_bank
+from seawaves.export.nnar_wild import SeaWavesWild
+
+
+class SerializedFault(SeaWavesWild):
+    """Synthetic scripted faults; only used with temporary fixture exports."""
+
+    def __init__(self, bank, template, gain, design, fault):
+        super().__init__(bank, template, gain, design)
+        self.fault = fault
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        fresh_seed_only = (int(self.playing) == 0 and int(self.dry_left) == 3 and int(self.resets) == 0
+                           and bool(torch.any(x[:, 0] >= .5))
+                           and not bool(torch.any(x[:, 1:])))
+        warmed_seed_only = (int(self.playing) == 0 and int(self.dry_left) == 0 and int(self.resets) == 0
+                            and bool(torch.any(x[:, 0] >= .5))
+                            and not bool(torch.any(x[:, 1:])))
+        fresh_no_seed_long = (int(self.playing) == 0 and int(self.dry_left) == 3 and int(self.resets) == 0
+                              and x.shape[2] >= 576 and not bool(torch.any(x)))
+        y = self.forward_stems(x).sum(dim=1, keepdim=True).clamp(-1., 1.)
+        if self.fault == "touch_shape" and bool(torch.any(x[:, 2] > .5)):
+            return y[..., :193]
+        if self.fault == "reset_shape" and int(self.resets) > 0:
+            return y[..., :192]
+        if self.fault == "fresh_seed" and fresh_seed_only:
+            return torch.ones_like(y) * .1
+        if self.fault == "warmed_seed" and warmed_seed_only:
+            return torch.ones_like(y) * .1
+        if self.fault == "fresh_no_seed" and fresh_no_seed_long:
+            return torch.ones_like(y) * .1
+        return y
 
 
 def fixture_export(tmp_path, monkeypatch):
@@ -86,6 +118,45 @@ def test_synthetic_export_and_input_drift(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="hash mismatch"):
         build_wild.export(parent / "drift", trusted_writer=True)
     assert not (parent / "drift").exists()
+
+
+@pytest.mark.parametrize("fault", ["touch_shape", "reset_shape", "fresh_seed",
+                                   "warmed_seed", "fresh_no_seed"])
+def test_serialized_shape_and_fresh_seed_faults_rejected_before_reservation(tmp_path, monkeypatch, fault):
+    from seawaves.common.config import load_design
+
+    build_wild, parent = fixture_export(tmp_path, monkeypatch)
+    sample = torch.jit.script(SerializedFault(fixture_bank(), [1.] * 96,
+                                              1.7575876641916413, load_design(), fault))
+    blob = io.BytesIO()
+    torch.jit.save(sample, blob)
+    model = torch.jit.load(io.BytesIO(blob.getvalue()))
+    x = torch.zeros(1, 3, 576 if fault != "touch_shape" else 1536)
+    if fault != "fresh_no_seed":
+        x[:, 0] = 1.
+    if fault == "touch_shape":
+        x[:, 2] = 1.
+    if fault == "reset_shape":
+        model.set_reset(1.)
+    with torch.inference_mode():
+        if fault == "warmed_seed":
+            for _ in range(3):
+                model(torch.zeros(1, 3, 192))
+        y = model(x)
+    if fault == "touch_shape":
+        assert y.shape == (1, 1, 193) and int(torch.nonzero(y[0, 0])[0]) == 192
+    elif fault == "reset_shape":
+        assert y.shape == (1, 1, 192)
+    else:
+        assert y.shape == (1, 1, 576) and torch.count_nonzero(y) == 576
+
+    monkeypatch.setattr(build_wild, "SeaWavesWild",
+                        lambda bank, template, gain, design:
+                        SerializedFault(bank, template, gain, design, fault))
+    destination = parent / "invalid_serialized"
+    with pytest.raises(RuntimeError, match="model validation failed"):
+        build_wild.export(destination, trusted_writer=True)
+    assert not destination.exists()
 
 
 @pytest.mark.parametrize("mutation", ["reset", "latency", "playing"])
