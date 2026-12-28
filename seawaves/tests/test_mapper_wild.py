@@ -122,7 +122,7 @@ def test_hold_roughness_modulates_power_without_reducing_onset():
         _, wave, _ = mapper(torch.ones(1, 20), torch.zeros(1, 20), state)
         powers.append((10 ** (wave[0].double() / 10.)).sum(-1))
     ratio = powers[1] / powers[0]
-    assert abs(float(ratio[0]) - 10 ** .2) < 1e-5
+    assert abs(float(ratio[0]) - 10 ** .3) < 1e-5
     assert float(ratio.max() - ratio.min()) > .3
     assert float(powers[1].mean()) > float(powers[0].mean())
 
@@ -283,3 +283,55 @@ def test_exact_cosine_squared_decay_power_checkpoints():
         assert float(power[age] / power[0]) == pytest.approx(
             math.cos(math.pi * age / 500.) ** 4, rel=2e-6)
     assert float(power[250] / power[0]) < 1e-8
+
+
+def test_output_offset_is_exactly_minus_3_db_on_both_outputs():
+    from seawaves.common.controls_wild import WildMapper
+
+    mapper = WildMapper(fixture_bank())
+    gate = torch.zeros(1, 1)
+    gate[0, 0] = 1
+    state = mapper.initial_state(1, 7)
+    background, wave, _ = mapper(torch.ones(1, 1), gate, state)
+    # Proximity 1 has no tilt; the first frame reads the bank at position 0.
+    power = mapper.base.background_power(7, 0, 2)[0]
+    near = mapper.base.proximity_db(torch.ones(1, dtype=torch.float64))[0]
+    expected = 10. * torch.log10(power * torch.pow(10., near / 10.)) - 3.
+    torch.testing.assert_close(background[0, 0], expected.float(), atol=1e-5, rtol=0)
+    onset = (10 ** (wave[0, 0].double() / 10.)).sum()
+    assert float(onset) == pytest.approx(mapper.near_power * 10 ** (1.1 - .3), rel=2e-6)
+
+
+def test_output_offset_follows_the_power_floor():
+    from seawaves.common.controls_wild import WildMapper
+
+    bank = fixture_bank()
+    bank["background"] = torch.full_like(bank["background"], -300.)
+    mapper = WildMapper(bank)
+    background, wave, _ = mapper(torch.ones(1, 3), torch.zeros(1, 3),
+                                 mapper.initial_state(1, 7))
+    floor = torch.full_like(background, -123.)
+    torch.testing.assert_close(background, floor, atol=1e-5, rtol=0)
+    torch.testing.assert_close(wave, floor, atol=1e-5, rtol=0)
+
+
+@pytest.mark.parametrize("intensity", [.5, 1.])
+def test_roughness_ramps_in_over_25_frames(intensity):
+    import math
+    from seawaves.common.controls_wild import WildMapper
+
+    mapper = WildMapper(fixture_bank())
+    state = mapper.initial_state(1, 7)
+    state[0, 1] = 100
+    state[0, 7] = 100
+    state[0, 8] = 0
+    state[0, 9] = intensity
+    _, wave, _ = mapper(torch.ones(1, 60), torch.zeros(1, 60), state)
+    power = (10 ** (wave[0].double() / 10.)).sum(-1)
+    crest = mapper.near_power * 10 ** ((11. + 3. * intensity - 3.) / 10.)
+    for age in (0, 1, 8, 12, 24, 25, 26, 50):
+        c = (.6 * math.cos(2 * math.pi * 31 * age / 250)
+             + .4 * math.cos(2 * math.pi * 47 * age / 250))
+        amplitude = (math.cos(math.pi * age / 500) ** 2
+                     * (1 - .15 * intensity * (1 - c) * min(age / 25, 1)))
+        assert float(power[age]) == pytest.approx(crest * amplitude ** 2, rel=3e-6)
