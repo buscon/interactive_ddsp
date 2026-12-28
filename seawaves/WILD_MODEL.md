@@ -34,8 +34,8 @@ in V2. Dry runs restore mapper, master, noise tails, and quiet state.
 
 The V2 200 ms sensor smoother, gain/distance attenuation, background source
 motion, noise streams, and gain of +1.7575876641916413 dB are retained.
-The Wild mapper adds −3 dB to both of its outputs (background and wave band
-levels, after the power floor), so both are 3 dB below the powers described
+The Wild mapper adds −4 dB to both of its outputs (background and wave band
+levels, after the power floor), so both are 4 dB below the powers described
 here. The gain constant and V2 are unchanged.
 After distance attenuation, power-preserving background spectral tilts in dB
 are `[0,0,-3,-6]` through proximity 0.1, `[-1.5,0,4,5]` at 0.5, and
@@ -75,7 +75,7 @@ hold would hardly get wilder. This needs a live check with the real sensor.
 `wave_peak_over_near_bg_db` and the wave fades.
 
 `C=.6*cos(2*pi*31*a/250)+.4*cos(2*pi*47*a/250)`,
-`R=1-.15*h*(1-C)*min(a/25,1)`, `A=E*R`; total band power, before the −3 dB
+`R=1-.15*h*(1-C)*min(a/25,1)`, `A=E*R`; total band power, before the −4 dB
 offset, is near-background median `Pnear * 10**((11+3*h)/10) * A²`. The
 roughness therefore ramps in over the first 25 frames (100 ms) of each wave. Wave band proportions receive normalized
 `[0,0,3*h,6*h]` dB tilt. `R(0,h)=1`: no peak normalization is used.
@@ -125,7 +125,7 @@ production export, its comparison results and limits are recorded in
 Synthetic tests cannot establish the true candidate's headroom. The −1 dBFS
 pre-clamp target and zero clipping are measured on the actual bank by the export
 comparison. That check covers one seed only (1234567): in a reviewer's in-memory
-test of scenarios 05 and 09 (stream `both`) with the −3 dB output offset, Wild
-exceeded −1 dBFS in 16 of 24 other seeds and clipped a few samples in 3 of them
-(V2: 5 and 2). Immediate onset, filter ringing and reset continuation need
+test of scenarios 05 and 09 (stream `both`) with the −4 dB output offset, Wild
+exceeded −1 dBFS in 3 of 24 other seeds and clipped in none of them (V2: 5
+and 2). Immediate onset, filter ringing and reset continuation need
 listening evaluation, particularly clicks and loudness.

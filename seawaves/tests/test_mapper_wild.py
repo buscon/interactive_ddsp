@@ -285,7 +285,7 @@ def test_exact_cosine_squared_decay_power_checkpoints():
     assert float(power[250] / power[0]) < 1e-8
 
 
-def test_output_offset_is_exactly_minus_3_db_on_both_outputs():
+def test_output_offset_is_exactly_minus_4_db_on_both_outputs():
     from seawaves.common.controls_wild import WildMapper
 
     mapper = WildMapper(fixture_bank())
@@ -296,10 +296,10 @@ def test_output_offset_is_exactly_minus_3_db_on_both_outputs():
     # Proximity 1 has no tilt; the first frame reads the bank at position 0.
     power = mapper.base.background_power(7, 0, 2)[0]
     near = mapper.base.proximity_db(torch.ones(1, dtype=torch.float64))[0]
-    expected = 10. * torch.log10(power * torch.pow(10., near / 10.)) - 3.
+    expected = 10. * torch.log10(power * torch.pow(10., near / 10.)) - 4.
     torch.testing.assert_close(background[0, 0], expected.float(), atol=1e-5, rtol=0)
     onset = (10 ** (wave[0, 0].double() / 10.)).sum()
-    assert float(onset) == pytest.approx(mapper.near_power * 10 ** (1.1 - .3), rel=2e-6)
+    assert float(onset) == pytest.approx(mapper.near_power * 10 ** (1.1 - .4), rel=2e-6)
 
 
 def test_output_offset_follows_the_power_floor():
@@ -310,7 +310,7 @@ def test_output_offset_follows_the_power_floor():
     mapper = WildMapper(bank)
     background, wave, _ = mapper(torch.ones(1, 3), torch.zeros(1, 3),
                                  mapper.initial_state(1, 7))
-    floor = torch.full_like(background, -123.)
+    floor = torch.full_like(background, -124.)
     torch.testing.assert_close(background, floor, atol=1e-5, rtol=0)
     torch.testing.assert_close(wave, floor, atol=1e-5, rtol=0)
 
@@ -328,7 +328,7 @@ def test_roughness_ramps_in_over_25_frames(intensity):
     state[0, 9] = intensity
     _, wave, _ = mapper(torch.ones(1, 60), torch.zeros(1, 60), state)
     power = (10 ** (wave[0].double() / 10.)).sum(-1)
-    crest = mapper.near_power * 10 ** ((11. + 3. * intensity - 3.) / 10.)
+    crest = mapper.near_power * 10 ** ((11. + 3. * intensity - 4.) / 10.)
     for age in (0, 1, 8, 12, 24, 25, 26, 50):
         c = (.6 * math.cos(2 * math.pi * 31 * age / 250)
              + .4 * math.cos(2 * math.pi * 47 * age / 250))

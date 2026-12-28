@@ -149,9 +149,9 @@ master-muted 200 ms after release. These proxies are descriptive rather than
 perceptual verdicts. The Wild acceptance target is pre-clamp peak at or below
 −1 dBFS and zero clipped samples; V2 headroom is reported separately.
 The headroom check covers one seed only (1234567). In a reviewer's in-memory
-test of scenarios 05 and 09 (stream `both`) with the −3 dB output offset, Wild
-exceeded −1 dBFS in 16 of 24 other seeds and clipped a few samples in 3 of them
-(V2: 5 and 2). A headroom PASS therefore need not hold for other seeds.
+test of scenarios 05 and 09 (stream `both`) with the −4 dB output offset, Wild
+exceeded −1 dBFS in 3 of 24 other seeds and clipped in none of them (V2: 5 and
+2). A headroom PASS therefore need not hold for other seeds.
 
 Irregular-callback equivalence, re-entry, partial-hop reset fade and seed
 change are checked separately. Reset fades V2's pending clamped mix, whereas
