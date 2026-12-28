@@ -5,6 +5,17 @@ artifact. It is not a candidate exporter, a deployment tool, a hardware test,
 or a substitute for listening. The tool and its results require independent
 review before use.
 
+## Tests
+
+```sh
+OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1 \
+/home/marcello/data/seawaves_ddsp/venv-export/bin/python -m pytest \
+  -p no:cacheprovider seawaves/tests/test_compare_wild.py
+```
+
+The full-length end-to-end test (about 4 minutes and 1.1 GB per run) is skipped
+unless `SEAWAVES_FULL_TEST=1` is set.
+
 ## Trust and invocation
 
 The user must ensure no other process able to write the listening root or its
@@ -21,12 +32,17 @@ After separately exporting and reviewing a candidate, provide its actual SHA-256
 Run from the repository root with the export interpreter:
 
 ```sh
+OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
 /home/marcello/data/seawaves_ddsp/venv-export/bin/python -m seawaves.eval.compare_wild \
   --candidate /absolute/path/to/seaWaves_wild.ts \
   --candidate-sha256 CANDIDATE_SHA256 \
   --output-dir /home/marcello/data/seawaves_ddsp/listening/NEW_NAME \
   --trusted-writer
 ```
+
+Keep both thread variables: with the default of one thread per core (24 here)
+the run is about 8 times slower, which also widens the time in which a new file
+in the repository aborts it.
 
 The output must be a fresh direct child of the pinned listening root. V2, the
 original source, the bank, stats, design and historical control key are hashed
@@ -83,20 +99,31 @@ float32 samples), not the file `sha256`.
 
 These are derived from the controls, for every scenario, stream and model.
 Control frame k is heard from output sample (k+1)·192. "Sound" means any
-nonzero sample; there is no magnitude threshold.
+nonzero sample; magnitude thresholds are used only where stated.
 
 * Mix and both stems are exactly zero without controls, from 51 frames after
   the last active frame (50-frame master fade).
 * No wave before the first touch (Wild: exactly zero; V2, whose wave stem is a
   subtraction: at most 1e-4).
-* A touch after 0.5 s without touch gives wave sound within 0.5 s.
+* V2: a touch after 0.5 s without touch gives wave sound within 0.5 s.
+* Wild: every wave of the schedule computed from the gate (touch onsets and the
+  repeats of a hold) has, in its first 0.1 s, an RMS of at least −10 dB relative
+  to the near background (nominally it is 11–13 dB above it).
+* Wild: the wave stem is exactly zero outside 270 frames from each scheduled
+  start (250-frame voice and 20-frame filter tail).
+* Wild: the background rises by at least 1 dB at each step of proximity
+  0.1, 0.2, 0.3, 0.4, 0.5 (nominally 2.2 dB). This is a probe holding each level
+  for 1 s from a fresh instance. Scenario 08 itself is not used: the recording's
+  own level changes more over its 24 s than one step, so its plateau levels and
+  ratios need not rise and are descriptive only.
 * While proximity is at least 0.1 for 0.5 s or more, every 0.1 s of the
   background stem has sound.
 * Latency probe: after silence, the first sound of a touch is exactly at
   onset+192 samples; after release the output is exactly zero within 51·192
   samples.
 
-They show presence, silence and timing, not that the sound is right.
+They show presence, silence, coarse levels and timing, not that the sound is
+right.
 
 ## Stems and measurements
 

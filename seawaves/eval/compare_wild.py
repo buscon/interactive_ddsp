@@ -17,6 +17,7 @@ from scipy.signal import resample_poly
 
 from seawaves.common import scenarios
 from seawaves.common.config import HOP, SR
+from seawaves.common.synth import TAIL
 from seawaves.export.build_wild import INPUTS, _check_directory, _identity, _open_chain
 from seawaves.export.nnar_v2 import NEVER
 from seawaves.export.build_v2 import source_state
@@ -94,7 +95,7 @@ def verify_historical_controls(controls, key):
 def expected_checks(names):
     """Every check a run must report: {key: required}. Only V2 headroom is informational."""
     expected = {key: True for key in ("wild_hold_schedule", "wild_rendered_hold_events",
-                                      "measurement_coverage")}
+                                      "wild_proximity_levels", "measurement_coverage")}
     for kind in ("v2", "wild"):
         for probe in ("latency", "release", "partition", "reentry", "reset_partial_hop"):
             expected[f"{kind}_{probe}"] = True
@@ -126,11 +127,74 @@ def physical_rule(sensor, gate):
     return {"inconsistent": count > 0, "mismatch_seconds": count / SR}
 
 
-def audio_check(kind, sensor, gate, mix, background, waves):
+# Wild wave frames: a voice lasts 250 (WildMapper), its filter rings 20 more (TAIL).
+WAVE_FRAMES = 250 + TAIL // HOP
+# At its onset a Wild wave is 11..13 dB above the median near background
+# (WildMapper). Envelope, modulation and a release fade take a few dB off, and
+# the probe differs from the median by about 1 dB: -10 dB leaves a wide margin.
+MIN_ONSET_DB = -10.
+# Proximity 0.1..0.5 is 2.2 dB per step (design.json); bank levels predict
+# 2.15..2.29 dB in the probe.
+MIN_STEP_DB = 1.
+
+
+def wild_schedule(high):
+    """Frames at which Wild starts a wave, from the pooled gate (WildScheduler)."""
+    age = phase = 0
+    previous, since, starts = False, 125, []
+    for frame, now in enumerate(high):
+        since = min(since + 1, 125)
+        start = False
+        if not now:
+            age = phase = 0
+        elif not previous:
+            age = phase = 0
+            start = since >= 125
+        else:
+            age = min(age + 1, 7500)
+            phase += 30000 + 12 * age
+            if phase >= 18750000:
+                phase -= 18750000
+                start = True
+        if start:
+            since = 0
+            starts.append(frame)
+        previous = bool(now)
+    return starts
+
+
+def _rms(signal):
+    return float(np.sqrt(np.mean(np.asarray(signal, np.float64) ** 2)))
+
+
+def _db(ratio):
+    return float(20 * np.log10(max(ratio, 1e-12)))
+
+
+def proximity_probe(data):
+    """Background level at constant proximity, 1 s each from a fresh instance.
+
+    Same seed and noise, and nearly the same stretch of bank, so the differences
+    come from proximity. (Scenario 08 cannot show this: the bank level changes
+    more over its 24 s than one proximity step.)
+    """
+    levels = []
+    for level in (.1, .2, .3, .4, .5, 1.):
+        sensor = np.full(251 * HOP, level, np.float32)
+        out = _render(_load(data), sensor, np.zeros_like(sensor))[0]
+        levels.append(_rms(out[HOP:]))
+    steps = [_db(levels[i + 1]) - _db(levels[i]) for i in range(4)]
+    return {"status": "PASS" if min(steps) >= MIN_STEP_DB else "FAIL",
+            "steps_db": steps, "minimum_step_db": MIN_STEP_DB,
+            "levels_rms": levels[:5], "near_rms": levels[5]}
+
+
+def audio_check(kind, sensor, gate, mix, background, waves, near_rms=None):
     """Required behaviour of the rendered audio, derived from the controls.
 
     Frame k of the controls is heard from output sample (k + 1) * 192. Presence
-    means any nonzero sample: there is no magnitude threshold. The master fade
+    means any nonzero sample, except for Wild wave onsets, which must reach
+    MIN_ONSET_DB relative to ``near_rms`` (``proximity_probe``). The master fade
     ends 50 frames after the last active frame. V2 waves come from subtraction,
     so their absence is judged with STEM_TOLERANCE; Wild waves must be zero.
     """
@@ -153,13 +217,34 @@ def audio_check(kind, sensor, gate, mix, background, waves):
     if np.any(np.abs(waves[:end]) > limit):
         failures.append("wave_before_touch")
 
-    # a touch after 0.5 s without one is always accepted: a wave within 0.5 s
-    for k in np.flatnonzero(high):
-        if not high[max(0, k - 125):k].any():
-            part = waves[(k + 1) * HOP:(k + 1) * HOP + SR // 2]
-            if len(part) >= HOP and not np.any(part):
-                failures.append("wave_missing_after_onset")
-                break
+    weakest = None
+    if kind == "wild":
+        starts = wild_schedule(high)
+        # every scheduled wave is heard in its first 0.1 s
+        for k in starts:
+            part = waves[(k + 1) * HOP:(k + 26) * HOP]
+            if len(part) < HOP:
+                continue
+            if near_rms is None:
+                raise ValueError("near background level required")
+            level = _db(_rms(part) / max(near_rms, 1e-12))
+            weakest = level if weakest is None else min(weakest, level)
+        if weakest is not None and weakest < MIN_ONSET_DB:
+            failures.append("wave_missing_after_onset")
+        # and nothing is left once it and its filter ringing are over
+        ended = np.ones(n, bool)
+        for k in starts:
+            ended[(k + 1) * HOP:(k + 1 + WAVE_FRAMES) * HOP] = False
+        if np.any(waves[ended]):
+            failures.append("wave_after_event_end")
+    else:
+        # a touch after 0.5 s without one is always accepted: a wave within 0.5 s
+        for k in np.flatnonzero(high):
+            if not high[max(0, k - 125):k].any():
+                part = waves[(k + 1) * HOP:(k + 1) * HOP + SR // 2]
+                if len(part) >= HOP and not np.any(part):
+                    failures.append("wave_missing_after_onset")
+                    break
 
     # background in every 0.1 s while proximity >= 0.1 is held for >= 0.5 s
     near = np.concatenate([[False], held >= np.float32(.1), [False]]).astype(np.int8)
@@ -172,7 +257,10 @@ def audio_check(kind, sensor, gate, mix, background, waves):
         missing |= any(not np.any(part[i:i + step]) for i in range(0, len(part) - step + 1, step))
     if missing:
         failures.append("background_missing")
-    return {"status": "FAIL" if failures else "PASS", "failures": failures}
+    result = {"status": "FAIL" if failures else "PASS", "failures": failures}
+    if kind == "wild":
+        result["weakest_onset_db_re_near"] = weakest
+    return result
 
 
 def timing_probe(data):
@@ -662,6 +750,8 @@ def _run(parent, name, paths, hashes, controls, *, synthetic=False):
             for probe, result in {**timing_probe(data[kind]),
                                   **stream_probe(data[kind])}.items():
                 checks[f"{kind}_{probe}"] = result
+        checks["wild_proximity_levels"] = proximity_probe(data["wild"])
+        near_rms = checks["wild_proximity_levels"]["near_rms"]
         trace = wild_hold_trace(data["wild"], 10001)
         diagnostics["wild_hold"] = trace
         checks["wild_hold_schedule"] = hold_trace_check(trace)
@@ -684,7 +774,8 @@ def _run(parent, name, paths, hashes, controls, *, synthetic=False):
                     check = result["validation"]
                     checks[f"{scenario}/{stream}/{kind}/stems"] = check
                     checks[f"{scenario}/{stream}/{kind}/audio"] = audio_check(
-                        kind, sensor, gate, result["mix"], result["background"], result["waves"])
+                        kind, sensor, gate, result["mix"], result["background"], result["waves"],
+                        near_rms=near_rms)
                     pre = result["background"] + result["waves"]
                     peak = peak_check(pre)
                     if kind == "v2":

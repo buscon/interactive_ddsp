@@ -3,6 +3,7 @@ import hashlib
 import io
 import os
 from pathlib import Path
+from typing import Tuple
 
 import numpy as np
 import pytest
@@ -464,8 +465,68 @@ def silent_waves(model):
     return model
 
 
+class FirstOnly(SeaWavesWild):
+    """Mutant: only the first wave of a hold is audible; events are still counted."""
+
+    def waves_audible(self, wave_db: torch.Tensor) -> torch.Tensor:
+        T = wave_db.shape[0]
+        k = torch.arange(T, device=wave_db.device)
+        on = (wave_db > self.silent_db).any(dim=1)
+        before = (-1 - self.quiet).view(1)
+        last = torch.cummax(torch.cat([before, torch.where(on, k, before)]), 0)[0][1:]
+        self.quiet = (T - 1 - last[-1]).clamp(max=self.never)
+        first = float(int(self.map_state[0, 15]) <= 270)
+        return (k - last <= self.ringing).float() * first
+
+
+class StuckMapper(torch.nn.Module):
+    """Mutant: waves do not end while the hand stays near."""
+
+    def __init__(self, inner):
+        super().__init__()
+        self.inner = inner
+        self.register_buffer("held", torch.full((4,), -120.))
+
+    @torch.jit.export
+    def initial_state(self, batch: int, seed: int) -> torch.Tensor:
+        return self.inner.initial_state(batch, seed)
+
+    def forward(self, sensor: torch.Tensor, gate: torch.Tensor, state: torch.Tensor
+                ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        background, waves, state = self.inner(sensor, gate, state)
+        waves = waves.clone()
+        held = self.held.clone()
+        for i in range(sensor.shape[1]):
+            if float(sensor[0, i]) > 0:
+                held = torch.maximum(held, waves[0, i])
+                waves[0, i] = held
+            else:
+                held = torch.full_like(held, -120.)
+        self.held = held.clone()
+        return background, waves, state
+
+
 def mutant(name):
-    return save(silent_waves(wild_model()) if name == "silent" else wild_model(SwappedWild))
+    model = wild_model({"swapped": SwappedWild, "firstonly": FirstOnly}.get(name, SeaWavesWild))
+    if name == "silent":
+        silent_waves(model)
+    elif name == "quiet60":
+        model.mapper.near_power *= 1e-6
+    elif name == "flatprox":
+        model.mapper.base.knee_y = torch.zeros(3, dtype=torch.float64)
+        model.mapper.base.far_db = torch.zeros(4, dtype=torch.float64)
+    elif name == "stuck":
+        model.mapper = StuckMapper(model.mapper)
+    return save(model)
+
+
+def hold_controls():
+    """5 s: proximity 0.5 held, one long touch from frame 40 to 900."""
+    sensor = np.full(1250 * 192, .5, np.float32)
+    gate = np.zeros_like(sensor)
+    gate[40 * 192:900 * 192] = 1.
+    sensor[gate > 0] = 1.
+    return sensor, gate
 
 
 def short_controls(gate_on=True):
@@ -480,7 +541,8 @@ def short_controls(gate_on=True):
 
 def audio_status(data, kind, sensor, gate):
     r = compare.render_stems(data, kind, sensor, gate)
-    return compare.audio_check(kind, sensor, gate, r["mix"], r["background"], r["waves"])
+    return compare.audio_check(kind, sensor, gate, r["mix"], r["background"], r["waves"],
+                               near_rms=compare.proximity_probe(data)["near_rms"])
 
 
 @pytest.mark.parametrize("kind", ["v2", "wild"])
@@ -505,6 +567,37 @@ def test_audio_check_rejects_v2_without_waves():
     model = silent_waves(SeaWavesNNARV2(fixture_bank(), [1.] * 96, 1.7575876641916413))
     result = audio_status(save(model), "v2", *short_controls())
     assert result["failures"] == ["wave_missing_after_onset"]
+
+
+def test_correct_wild_passes_hold_and_proximity_checks(scripted_models):
+    result = audio_status(scripted_models["wild"], "wild", *hold_controls())
+    assert result["status"] == "PASS", result
+    assert result["weakest_onset_db_re_near"] > 0
+    probe = compare.proximity_probe(scripted_models["wild"])
+    assert probe["status"] == "PASS"
+    assert min(probe["steps_db"]) > 1.8
+
+
+@pytest.mark.parametrize("name,failure", [("quiet60", "wave_missing_after_onset"),
+                                          ("firstonly", "wave_missing_after_onset"),
+                                          ("stuck", "wave_after_event_end")])
+def test_audio_check_rejects_hold_mutants(name, failure):
+    result = audio_status(mutant(name), "wild", *hold_controls())
+    assert result["failures"] == [failure]
+
+
+def test_proximity_probe_rejects_flat_background():
+    result = compare.proximity_probe(mutant("flatprox"))
+    assert result["status"] == "FAIL"
+    assert max(result["steps_db"]) < .5
+
+
+def test_wild_schedule_matches_the_mapper(scripted_models):
+    trace = compare.wild_hold_trace(scripted_models["wild"], 10001)
+    assert compare.wild_schedule(np.ones(10001, bool)) == [e["frame"] for e in trace["starts"]]
+    high = np.zeros(600, bool)
+    high[[10, 100, 135, 300]] = True      # 100: too soon after 10
+    assert compare.wild_schedule(high) == [10, 135, 300]
 
 
 def test_audio_check_silence_rules():
@@ -591,6 +684,7 @@ def test_expected_checks_cover_every_stream():
         for key in ("latency", "release", "partition", "reentry", "reset_partial_hop"):
             assert expected[f"{kind}_{key}"] is True
         assert expected[f"09_continuous_hold/both/{kind}/audio"] is True
+    assert expected["wild_proximity_levels"] is True
     assert expected["01_far/both/v2/headroom"] is False
     assert expected["01_far/both/wild/headroom"] is True
     assert sum(key.endswith("/audio") for key in expected) == 9 * 3 * 2
@@ -620,17 +714,23 @@ def write_models(folder, blobs):
     return paths, hashes
 
 
-@pytest.mark.parametrize("name", ["silent", "swapped"])
-def test_run_verdict_fails_for_wave_mutants(tmp_path, scripted_models, name):
+@pytest.mark.parametrize("name,expected", [
+    ("silent", "05_combined/both/wild/audio"), ("swapped", "05_combined/both/wild/audio"),
+    ("quiet60", "05_combined/both/wild/audio"), ("firstonly", "05_combined/both/wild/audio"),
+    ("stuck", "05_combined/both/wild/audio"), ("flatprox", "wild_proximity_levels")])
+def test_run_verdict_fails_for_wave_mutants(tmp_path, scripted_models, name, expected):
     paths, hashes = write_models(tmp_path, {**scripted_models, "wild": mutant(name)})
     root = tmp_path / "listening"
     root.mkdir()
-    controls = {scenario: short_controls() for scenario in compare.default_scenarios()}
+    zero = np.zeros(192, np.float32)
+    controls = {scenario: (zero, zero) for scenario in compare.default_scenarios()}
+    controls["05_combined"] = hold_controls()
     output = compare._run(root, "mutant", paths, hashes, controls, synthetic=True)
     metrics = json.loads((output / "metrics.json").read_text())
     assert metrics["status"] == "FAIL"
     failed = {k for k, c in metrics["checks"].items() if c["status"] == "FAIL"}
-    assert failed and all(k.endswith("/wild/audio") for k in failed)
+    assert expected in failed
+    assert all(k.endswith("/wild/audio") or k.startswith("wild_") for k in failed)
 
 
 def test_failed_publication_claims_no_completion(tmp_path, scripted_models, monkeypatch):
@@ -652,6 +752,8 @@ def test_failed_publication_claims_no_completion(tmp_path, scripted_models, monk
     assert "completion" not in key and key["publication_status"] != "complete"
 
 
+@pytest.mark.skipif(os.environ.get("SEAWAVES_FULL_TEST") != "1",
+                    reason="about 4 min and 1.1 GB; set SEAWAVES_FULL_TEST=1")
 def test_full_synthetic_run_passes(tmp_path, scripted_models):
     """Slow (minutes; leaves about 1 GB in tmp_path): every scenario at full length, verdict PASS."""
     paths, hashes = write_models(tmp_path, scripted_models)
