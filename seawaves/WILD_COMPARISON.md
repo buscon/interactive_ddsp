@@ -108,7 +108,7 @@ nonzero sample; magnitude thresholds are used only where stated.
 * V2: a touch after 0.5 s without touch gives wave sound within 0.5 s.
 * Wild: every wave of the schedule computed from the gate (touch onsets and the
   repeats of a hold) has, in its first 0.1 s, an RMS of at least −10 dB relative
-  to the near background (nominally it is 11–13 dB above it).
+  to the near background (nominally it is 11–14 dB above it).
 * Wild: the wave stem is exactly zero outside 270 frames from each scheduled
   start (250-frame voice and 20-frame filter tail).
 * Wild: the background rises by at least 1 dB at each step of proximity
@@ -148,6 +148,10 @@ The 05 release window keeps proximity on after touch; 04 taps may be
 master-muted 200 ms after release. These proxies are descriptive rather than
 perceptual verdicts. The Wild acceptance target is pre-clamp peak at or below
 −1 dBFS and zero clipped samples; V2 headroom is reported separately.
+The headroom check covers one seed only (1234567). In a reviewer's in-memory
+test of scenarios 05 and 09 (stream `both`) with the −3 dB output offset, Wild
+exceeded −1 dBFS in 16 of 24 other seeds and clipped a few samples in 3 of them
+(V2: 5 and 2). A headroom PASS therefore need not hold for other seeds.
 
 Irregular-callback equivalence, re-entry, partial-hop reset fade and seed
 change are checked separately. Reset fades V2's pending clamped mix, whereas

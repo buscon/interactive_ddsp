@@ -129,7 +129,7 @@ def physical_rule(sensor, gate):
 
 # Wild wave frames: a voice lasts 250 (WildMapper), its filter rings 20 more (TAIL).
 WAVE_FRAMES = 250 + TAIL // HOP
-# At its onset a Wild wave is 11..13 dB above the median near background
+# At its onset a Wild wave is 11..14 dB above the median near background
 # (WildMapper). Envelope, modulation and a release fade take a few dB off, and
 # the probe differs from the median by about 1 dB: -10 dB leaves a wide margin.
 MIN_ONSET_DB = -10.
