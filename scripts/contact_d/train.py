@@ -4,8 +4,10 @@
 Fits on whole 20 s train takes with state=None (take start), so no warm-up is
 needed. The loss is the preregistered score of evaluate.py made differentiable:
 log-magnitude STFT L1 (256, 1024, 4096) plus 20 ms RMS envelope dB L1 / 20, with
-the same floors applied softly so that a too-quiet output keeps a gradient.
-best.pt is the minimum of evaluate.selection_score over the val takes.
+the same floors applied softly so that a too-quiet output keeps a gradient, plus
+the weighted note level error (preregistration.md, Deviation 2).
+best.pt is the minimum over the val takes of the training score: selection_score
+plus the same weighted note level error.
 """
 import argparse
 import csv
@@ -36,7 +38,8 @@ KEYS = ("max_steps", "max_hours", "batch_size", "lr", "lr_final", "grad_clip",
         "val_every", "overfit_steps", "model")
 STFT_SIZES = (256, 1024, 4096)
 STFT_FLOOR, ENVELOPE_FLOOR = 1e-5, 1e-4  # evaluate.take_score
-LOG_FIELDS = ("step", "loss", "spectral", "envelope_db", "grad_norm", "lr", "elapsed_s", "val_score")
+LOG_FIELDS = ("step", "loss", "spectral", "envelope_db", "grad_norm", "lr", "elapsed_s", "val_score",
+              "note_db", "val_note_db", "val_training_score")
 
 
 def load_config(path):
@@ -93,9 +96,12 @@ def batches(count, size, generator):
 
 
 def validate(model, val, device):
+    """(selection_score, note level error in dB)"""
     model.eval()
     predictions = np.stack([ev.predict(model, t.controls, device) for t in val])
-    return ev.selection_score(predictions, np.stack([t.audio for t in val]))
+    targets = np.stack([t.audio for t in val])
+    note = ev.note_error(torch.from_numpy(predictions), torch.from_numpy(targets)).item()
+    return ev.selection_score(predictions, targets), note
 
 
 def git(*args):
@@ -137,20 +143,22 @@ def fit(train, val, variant, out, config, device="cpu", overfit=False, start=Non
                   torch_version=torch.__version__, git_commit=git("rev-parse", "HEAD"),
                   git_dirty=bool(git("status", "--porcelain", "--untracked-files=no")),
                   train_take_ids=[t.take_id for t in train], val_take_ids=[t.take_id for t in val],
-                  stop_reason="running", step=0, best_step=None, best_score=None)
+                  note_weight=ev.NOTE_WEIGHT, stop_reason="running", step=0, best_step=None,
+                  best_score=None, best_training_score=None, best_note_db=None)
 
     def write_record():
         (out / "run.json").write_text(json.dumps(ev.jsonable(record), indent=2, allow_nan=False))
 
-    def checkpoint(step, score):
+    def checkpoint(step, score, total):
         return dict(schema="contact_d_ckpt_v1", variant=variant,
                     control_names=list(data.CONTROL_NAMES[variant]), model_config=model.config,
                     state_dict={k: v.detach().cpu() for k, v in model.state_dict().items()},
                     step=step, seed=SEED, git_commit=record["git_commit"], selection_score=score,
+                    training_score=total,
                     train_take_ids=record["train_take_ids"], val_take_ids=record["val_take_ids"])
 
     write_record()
-    step, losses, margin = 0, [], 0.0
+    step, losses, notes, margin = 0, [], [], 0.0
     try:
         with open(out / "train_log.csv", "x", newline="") as stream:
             log = csv.DictWriter(stream, LOG_FIELDS)
@@ -165,7 +173,8 @@ def fit(train, val, variant, out, config, device="cpu", overfit=False, start=Non
                 optimizer.zero_grad(set_to_none=True)
                 prediction, _ = model(controls[index], noise.to(device))
                 spectral, envelope = loss_terms(prediction, audio[index])
-                loss = spectral + envelope / 20
+                note = ev.note_error(prediction, audio[index])
+                loss = spectral + envelope / 20 + ev.NOTE_WEIGHT * note / 20
                 value = loss.item()
                 if not math.isfinite(value):
                     record["stop_reason"] = "nonfinite_loss"
@@ -180,35 +189,40 @@ def fit(train, val, variant, out, config, device="cpu", overfit=False, start=Non
                 schedule.step()
                 step += 1
                 losses.append(value)
+                notes.append(note.item())
                 now = time.monotonic()
                 # Leave room for one more step and the closing validation.
                 if step >= max_steps:
                     stop = "max_steps"
                 elif now - start + (now - began) + margin >= config["max_hours"] * 3600:
                     stop = "max_wall_clock"
-                score = None
+                score = val_note = total = None
                 if not overfit and (stop or step % config["val_every"] == 0 or step == 1):
                     began = time.monotonic()
-                    score = validate(model, val, device)
+                    score, val_note = validate(model, val, device)
+                    total = score + ev.NOTE_WEIGHT * val_note / 20
                     margin = 2 * (time.monotonic() - began)
-                    if not math.isfinite(score):
+                    if not math.isfinite(total):
                         record["stop_reason"] = "nonfinite_validation"
                         raise FloatingPointError(f"non-finite validation output at step {step}")
-                    save(out / "last.pt", checkpoint(step, score))
-                    if record["best_score"] is None or score < record["best_score"]:
-                        record.update(best_step=step, best_score=score)
-                        save(out / "best.pt", checkpoint(step, score))
+                    save(out / "last.pt", checkpoint(step, score, total))
+                    if record["best_training_score"] is None or total < record["best_training_score"]:
+                        record.update(best_step=step, best_score=score, best_training_score=total,
+                                      best_note_db=val_note)
+                        save(out / "best.pt", checkpoint(step, score, total))
                     record["step"] = step
                     write_record()
-                    print(f"step {step} loss {value:.4f} val {score:.4f}", flush=True)
+                    print(f"step {step} loss {value:.4f} val {score:.4f} note {val_note:.2f} dB", flush=True)
                 log.writerow(dict(step=step, loss=value, spectral=spectral.item(),
                                   envelope_db=envelope.item(), grad_norm=norm, lr=lr,
-                                  elapsed_s=round(time.monotonic() - start, 3), val_score=score))
+                                  elapsed_s=round(time.monotonic() - start, 3), val_score=score,
+                                  note_db=notes[-1], val_note_db=val_note, val_training_score=total))
                 stream.flush()
         record["stop_reason"] = stop
         if overfit:
             record.update(initial_loss=losses[0], final_loss=losses[-1],
-                          loss_decreased=losses[-1] < losses[0])
+                          loss_decreased=losses[-1] < losses[0],
+                          initial_note_db=notes[0], final_note_db=notes[-1])
     except BaseException as error:
         if record["stop_reason"] == "running":
             record["stop_reason"] = f"error: {type(error).__name__}"
@@ -242,10 +256,12 @@ def main(argv=None):
         return 2
     if args.overfit_one_batch:
         print(f"overfit one batch: loss {record['initial_loss']:.4f} -> {record['final_loss']:.4f} "
-              f"in {record['step']} steps")
+              f"in {record['step']} steps; note error {record['initial_note_db']:.2f} -> "
+              f"{record['final_note_db']:.2f} dB")
         return 0 if record["loss_decreased"] else 1
     print(f"stopped: {record['stop_reason']} at step {record['step']}; "
-          f"best {record['best_score']:.4f} at step {record['best_step']}")
+          f"best {record['best_training_score']:.4f} at step {record['best_step']} "
+          f"(selection score {record['best_score']:.4f}, note error {record['best_note_db']:.2f} dB)")
     return 0
 
 

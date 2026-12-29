@@ -47,6 +47,7 @@ DEFAULTS = dict(
     zones=[0.0, 0.36, 0.7, 0.835, 0.984],      # proximity where behaviour changes
     notes=[37, 40, 44, 47, 49, 52, 59],
     note_partials=6,
+    note_phases=[],                            # start phase per note fundamental, in cycles; None or [] = default
     gong_note=37,
     gong_ratios=[0.5, 6.82, 8.06, 9.57, 11.92, 13.87, 15.77, 17.14, 18.96, 21.64,
                  23.98, 26.31, 29.52, 31.81, 35.28, 39.46, 42.57, 45.46, 48.83, 53.79],
@@ -103,6 +104,13 @@ class ContactModel(nn.Module):
             raise ValueError("oscillator above Nyquist")
         hz = torch.tensor(hz, dtype=torch.float64)
         self.n_osc, self.n_bell = len(hz), c["bell_partials"]
+        start = torch.arange(self.n_osc, dtype=torch.float64) * 0.618034 % 1
+        if c["note_phases"]:
+            if len(c["note_phases"]) != len(c["notes"]):
+                raise ValueError("one start phase (or None) per note")
+            for note, cycles in zip(c["notes"], c["note_phases"]):
+                if cycles is not None:
+                    start[(hz - midi_hz(note)).abs().argmin()] = cycles
         n = torch.arange(BLOCK, dtype=torch.float64)
         fade = n / BLOCK
         angle = math.tau * hz[:, None] * n / SAMPLE_RATE
@@ -114,7 +122,7 @@ class ContactModel(nn.Module):
             self.register_buffer(name, value, persistent=False)
 
         constant("block_cycles", hz * BLOCK / SAMPLE_RATE)
-        constant("start_cycles", torch.arange(self.n_osc, dtype=torch.float64) * 0.618034 % 1)
+        constant("start_cycles", start)
         constant("basis", basis.float())
         constant("bell_cos", angle[:self.n_bell].cos().float())
         constant("bell_sin", angle[:self.n_bell].sin().float())

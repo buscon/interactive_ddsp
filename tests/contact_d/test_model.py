@@ -308,3 +308,19 @@ def test_noise_filter_matches_direct_convolution():
     padded = torch.nn.functional.pad(noise, (model.taps - 1, 0))
     direct = torch.nn.functional.conv1d(padded[None], taps.flip(0)[None, None])
     assert torch.allclose(out.flatten(), direct.flatten(), atol=1e-5)
+
+
+def test_note_phases_are_optional_and_set_only_the_fundamentals():
+    default = cm.ContactModel(3)
+    old_config = {k: v for k, v in default.config.items() if k != "note_phases"}  # earlier checkpoints
+    assert torch.equal(cm.ContactModel(**old_config).start_cycles, default.start_cycles)
+    phases = [0.1, 0.2, 0.3, 0.4, 0.45, 0.55, None]
+    model = cm.ContactModel(3, note_phases=phases)
+    changed = (model.start_cycles != default.start_cycles).nonzero().flatten()
+    hz = model.block_cycles[changed] * cm.SAMPLE_RATE / cm.BLOCK
+    expected = [cm.midi_hz(n) for n in cm.DEFAULTS["notes"][:6]]
+    assert sorted(hz.tolist()) == pytest.approx(expected, abs=0.01)
+    assert sorted(model.start_cycles[changed].tolist()) == pytest.approx(phases[:6])
+    assert set(model.state_dict()) == set(default.state_dict())
+    with pytest.raises(ValueError):
+        cm.ContactModel(3, note_phases=[0.1])

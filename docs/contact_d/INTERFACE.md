@@ -89,7 +89,8 @@ class ContactModel(torch.nn.Module):
 `torch.save` of plain types and tensors, loadable with `weights_only=True`:
 
 `schema="contact_d_ckpt_v1"`, `variant`, `control_names` (list), `model_config`,
-`state_dict`, `step`, `seed`, `git_commit`, `selection_score`,
+`state_dict`, `step`, `seed`, `git_commit`, `selection_score`, `training_score` (from
+Deviation 2 on),
 `train_take_ids`, `val_take_ids`.
 
 ## 7. `scripts/contact_d/evaluate.py` and `render.py` (T5)
@@ -99,7 +100,8 @@ def selection_score(predictions: np.ndarray, targets: np.ndarray) -> float
 # float32 [N, 960000]; lower is better; returns float('inf') if any value is non-finite
 ```
 
-- `train.py` selects `best.pt` by `selection_score` over all 12 val takes.
+- `train.py` selects `best.pt` over all 12 val takes by `selection_score` plus the weighted
+  note error (preregistration.md, Deviation 2).
 - `docs/contact_d/preregistration.md` fixes the score, the success gates, the baselines,
   the control interventions and the listening excerpts before any training.
 - The 2ch variant alone is compared with the earlier 2ch pilot. 3ch is reported separately.

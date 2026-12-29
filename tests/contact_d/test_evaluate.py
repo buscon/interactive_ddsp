@@ -84,6 +84,23 @@ def test_good_model_passes_and_silent_fails(data):
     json.dumps(ev.jsonable(nan), allow_nan=False)
 
 
+def test_bass_gate():
+    t = np.arange(N) / 48000
+    hz = 440 * 2 ** ((np.array(ev.NOTES) - 69) / 12)
+    tones = 0.03 * np.sin(2 * np.pi * hz[:, None] * t)
+    controls = np.zeros((T, 3), np.float32)
+
+    def gate(audio):
+        return ev.bass_gate([audio.astype(np.float32)], [Take("a", "d1", "f", "val", controls, target)])
+
+    target = tones[[0, 2]].sum(0).astype(np.float32)
+    assert gate(target)["pass"] and gate(target)["swapped_fraction"] == 0
+    wrong = gate(tones[[1, 2]].sum(0))
+    assert not wrong["pass"] and wrong["swapped_fraction"] == 1 and wrong["notes"][2]["pass"]
+    assert not gate(tones[0] + tones[2] * 0.5)["pass"]  # one note 6 dB too quiet
+    assert not gate(target * np.nan)["pass"]
+
+
 def test_streaming_mismatch_detected(data):
     class Chunky(Model):
         def forward(self, controls, noise, state=None):
