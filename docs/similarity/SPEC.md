@@ -135,19 +135,26 @@ wrong variability.
 - **100**: like the original, including its randomness.
 - **0**: as far off as a sound that draws from everything the original does in that scenario,
   ignoring the control.
-- E(null): seeds of A split into halves (1-4, 5-8). One half is compared with the other half
-  pooled over all holds or frames, separately per coordinate; both directions averaged. For
-  one run: A compared with its own pool. Pooled means are computed by sorting, not subsampled.
-- **Not testable**: the spread of E between the 35 half-splits of A (root mean square, expected
-  0) is more than 0.1 of E(null), or E(null) is 0. The errors are still reported.
+- E(null): split A into P (seeds 1-4) and Q (5-8). Per coordinate
+
+      E(null) = mean(i in P, j in Q) [ mean(t,u)|Ai,t - Aj,u| - mean(t)|Ai,t - Aj,t| ]
+
+  where t and u range independently over all eligible holds or frames, including t = u.
+  Average over coordinates. For a deterministic original P = Q = {1}, and the second term
+  is 0. The pooled differences are computed by sorting, not subsampled.
+- **Not testable**: E(null) <= 0, or the root mean square of E over the 35 half-splits of A
+  (expected 0) is more than 0.1 of E(null). For a deterministic original that root mean
+  square is 0. The errors are still reported, and excluded cells are listed prominently.
 - The raw score is always stored and can be below 0 or slightly above 100. For display and
   averaging, each cell (feature x scenario) is clipped to 0..100.
 - Feature score = mean over its testable scenarios. **Overall score** = mean over feature
   scores, always shown with them and with the number of cells used. Equal weights are a
-  convention, not a perceptual result.
+  convention, not a perceptual result. A feature with no testable scenario is left out; with
+  none left there is no overall score. The unclipped aggregates are stored too.
 - The testable cells depend on the original only, so clones of the same original are
   comparable. Overall scores of different originals with different cells are not ranked.
-- Seed spread: overall score leaving out one clone seed at a time (min and max).
+- Seed spread: overall score leaving out one clone seed at a time (min and max); skipped for
+  a deterministic clone.
 
 Reported beside every cell: E in physical units, and the mean absolute difference between the
 seed means, which separates a wrong average from wrong variability.
@@ -183,7 +190,9 @@ Hypothesis, not a condition: the old contact model scores lower on `notes` than 
     <pair>/audio/<source>/<scenario>_s<seed>.wav     mono float32 48 kHz
 
 `source` is `original_A`, `original_B`, `clone_<name>` or `reversed_<name>`. Reversed is
-rendered for `levels` only, one seed; its audio lies at the same holds. A deterministic
+rendered for `levels` only, with the same seeds and number of runs as the forward clone: the
+order of the control values is reversed, the hold timing is kept. Forward and reversed use
+identical scoring and testability masks. A deterministic
 original has no `original_B`.
 
 `manifest.json`: `{"pair", "original": {"file","sha256","dependencies": [{"file","sha256"}]},
@@ -211,3 +220,6 @@ for plots: `t` (100 Hz) and one array per control. All sources of a scenario hav
   a replica with an offset 93, half the response 62, and a sound ignoring the control -2.
   Feature definitions, note bands, rendering, long touches, failed gong attempts and the
   manifest were made exact. The old-contact ranking became a hypothesis.
+- Before measurement, after review 2 (gpt-6.3-astra, PASS WITH CHANGES): E(null) no longer
+  treats neighbouring frames of one seed as independent, which biased it for few holds; the
+  reversed clone gets as many seeds as the forward one, because E depends on that number.
