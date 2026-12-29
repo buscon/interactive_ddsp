@@ -37,14 +37,13 @@ and retain hashes. Never substitute channel 11, regenerate the plan or
 pre-delay inputs. Require equal lengths, finite values, positive root Hz,
 sensor and mapped values in `[0,1]`, and gate in `{0,1}`.
 
-For **new synthetic takes only**, read gate ≥0.5 as active after checking
+For this **exact-unity synthetic fixture only**, read gate ≥0.5 as active after checking
 binarity. For each `[first active, first inactive)` interval, channel 11 must
 equal exactly 1 throughout, including the first and last active samples.
-Proximity without touch is valid. The planned 0.98 sensor crossing does not
-establish detector timing. Attack, hysteresis, release, smoothing and tap
-order may prevent coupling at either edge. Verify independently; stop on
-uncertainty or mismatch. No grace samples, shifts, clamps or repairs. Draw
-no conclusion about historical controls.
+Proximity without touch is valid. This fixture constraint is not the Sentire
+detector rule: touch derives from raw sensor > 0.98. Dataset_v7's recorded gate
+lags the raw sensor by 64 samples; verify other paths independently. Do not
+clamp or repair recorded controls to satisfy this synthetic convention.
 
 Reset instrument, buffers, detector and model independently for each take.
 Record from reset; propose 4 s zero-input warmup, 1 s settled off lead and
