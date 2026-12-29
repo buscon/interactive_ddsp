@@ -19,7 +19,8 @@ Model files are identified by SHA-256 in every manifest.
 
 ## 2. Rendering
 
-- Originals: SuperCollider offline (NRT), 48 kHz, control block 64, from the unmodified
+- Originals: SuperCollider offline (NRT), 48 kHz, control block 64 (contact and voices: 32, as
+  in their training recordings), from the unmodified
   source files (loaded, not retyped). Clones: the exported TorchScript, offline, state reset.
 - Both get the same control script, defined by sample-indexed transitions. Notes that the
   original picks at random are scripted.
@@ -227,6 +228,9 @@ for plots: `t` (100 Hz) and one array per control. All sources of a scenario hav
 
 ## Changes
 
+- Before measurement: contact and voices originals use control block 32, not 64. The training
+  recordings were made with 32; against take 019 the residual is -77 to -115 dB at block 32
+  and -8 to -32 dB at block 64.
 - Before measurement: the ceiling from repeated originals went into the formula. The plan
   shown to the user listed it separately. Without it, random sounds could not be compared
   with deterministic ones in one overview.
