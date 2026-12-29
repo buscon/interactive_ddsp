@@ -21,36 +21,56 @@ Model files are identified by SHA-256 in every manifest.
 
 - Originals: SuperCollider offline (NRT), 48 kHz, control block 64, from the unmodified
   source files (loaded, not retyped). Clones: the exported TorchScript, offline, state reset.
-- Both get the same control script. Notes that the original picks at random are scripted.
+- Both get the same control script, defined by sample-indexed transitions. Notes that the
+  original picks at random are scripted.
 - Signal compared: the target the clone was trained on (same downmix, gain and point in
-  the chain, before shared effects). Mono; stereo clones and originals use (L+R)/2.
+  the chain, before shared effects). Everything is a **mono-downmix similarity**, (L+R)/2:
+  panning and stereo image are not tested.
 - No level matching. Level differences are part of the result.
-- Fixed declared latencies are removed (clone and original limiter look-ahead). The
-  remaining delay is measured and reported, not removed.
-- Runs: original set A 4 seeds, original set B 4 other seeds, each clone 4 seeds. If two
-  seeds of an original are identical, it is deterministic and one run per set is enough.
+- Declared latencies are removed per path: a limiter look-ahead only from the layer that
+  passes through that limiter, the clone latency only from the clone. The remaining delay
+  is measured and reported, not removed.
+- Runs: original A 8 seeds (1-8), original B 4 other seeds (9-12, only to check the score),
+  each clone 4 seeds (101-104). Four clone seeds are a limitation.
+- A source counts as deterministic only if its code has no random generator, or if a
+  different seed is shown to reach the generators and the output is still identical.
+  A deterministic source has one run. The seed mechanism is written in the manifest.
 - Fidelity check of the offline original: drive it with the controls of one existing
-  development recording per sound and compare with that recording. Sealed takes
-  D1 025-030 are never opened, listed, globbed or hashed.
+  development recording per sound and compare with that recording. Held-out Sentire takes
+  and contact takes D1 025-030 are never opened, listed, globbed or hashed.
+
+Sentire sounds: the original gets the proximity mapped by its own mapping, its own touch
+timer and its five touch voices. The gate and root follow the sensor with the sample lags
+found in the training recordings (gate 64 samples), so controls are kept at sample
+resolution. The clone gets root, raw sensor and gate exactly as in training.
+
+contact: distance goes through the original tracker at 20 Hz with scripted times. The clone
+gets `proximity = 1 - d/10` (0 if invalid), `valid`, and `gong` = 1 on the single 10 ms frame
+`ceil(sample/480)` of the strike that the tracker fires. Gong D.
+
+voices: roots 130.81 and 261.63 Hz, pan -0.15 and +0.15, brightness 0.5, space 0.3. Both
+heartbeats (`t_seen`, `t_motion`) are refreshed at 20 Hz while the dancer is present. The
+clone gets speed as `clip(speed, 0, 2.5) / 2.5`.
 
 ## 3. Scenarios (same order everywhere)
 
-Sentire sounds: controls are root (Hz), raw sensor 0..1, touch gate = sensor > 0.98.
+Sentire sounds: root (Hz), raw sensor 0..1, touch gate = sensor > 0.98.
 
 | scenario | content |
 |---|---|
 | `levels` | 21 levels 0..1 step 0.05 plus 0.979, 0.980, 0.981. Each: 1 s at 0, 4 s settle, 6 s analysed. Base root. Gate is on only for 0.981 and 1.0 |
 | `sweep` | sensor alone, never touching: triangles 0-0.98-0 of 20 s, 8 s and 3 s, each followed by 2 s at 0 |
-| `touch` | jumps 0 to 1 held 0.2, 1, 3 and 6 s, 5 s at 0 between; then five 1 s touches on the five notes of the sound's scale, 4 s apart |
+| `touch` | jumps 0 to 1 held 0.2, 1, 3 and 6 s, 5 s at 0 between; then 1 s touches on every note of the sound's scale (harmonicSwarm 15, others 5), 4 s apart |
+| `long_touch` | one touch of 45 s, then 5 s at 0 (reaches the 20 s and 40 s timer ranges of mossAndMist and whisperingCanopy) |
 | `gesture` | both together: scripted approach, near movement, touch, release; 60 s; notes change at touches |
 
-contact: control is distance in m at 20 Hz through the original's own tracker.
+contact: distance in m.
 
 | scenario | content |
 |---|---|
-| `levels` | 21 distances 6.4..1.2 m, plus 0.1, 0.3, 0.68, 0.72, 1.15, 1.25, 1.45, 1.55, 1.6, 1.7, 1.75, 3.0. Each preceded by 3 s at 6.4 m; 9 s settle, 6 s analysed |
+| `levels` | 21 distances 6.4..1.2 m, plus 0.1, 0.3, 0.68, 0.72, 1.15, 1.25, 1.45, 1.55, 1.6, 1.7, 1.75, 3.0. Each: 3 s at 6.4 m, 9 s settle, 6 s analysed |
 | `sweep` | triangles 6.4-0.8-6.4 m of 20 s, 8 s and 4 s (never arms the gong) |
-| `touch` | gong: hold 0.5 m for 0.5, 1 and 3 s, leave to 2 m for 8 s; one 1 s dropout of the tags |
+| `touch` | hold 0.5 m for 0.5, 1 and 3 s, each left to 2 m for 12 s (gong D rings 9.35 s); two frames at 0.5 m (must not arm); hold 1 s, one frame at 2 m, back for 1 s, then leave (one gong only); one 1 s dropout of the tags |
 | `gesture` | scripted walk of 60 s with one gong |
 
 voices: zone weights, x, y, speed, active.
@@ -58,65 +78,103 @@ voices: zone weights, x, y, speed, active.
 | scenario | content |
 |---|---|
 | `levels` | 8 scale steps in x (centres), each of the 4 zones alone; 1 s inactive, 3 s settle, 4 s analysed |
-| `sweep` | x across the room and back, then y, then speed 0..2.5 m/s, others fixed |
+| `sweep` | x across the room and back, y, speed 0..2.5 m/s, then linear crossfades reed-pad-pulse-glass-reed, others fixed |
 | `touch` | dancer appears and disappears: active 0.5, 1 and 3 s, 3 s between |
-| `gesture` | scripted walk of 60 s |
+| `gesture` | scripted walk of 60 s with mixed zones |
 
 ## 4. Features
 
-Frames: 4096-point Hann window, hop 2400 (50 ms). One playback calibration per pair: the
-loudest analysed `levels` hold of original A is set to 70 dB SPL; the same gain is used
-for every render of the pair.
+**Calibration.** One gain per pair turns samples into Pa:
+`gain = 20e-6 * 10^(70/20) / R`. R is the largest RMS of the analysed `levels` holds of
+original A, with the power of each hold averaged over the seeds. It is applied to every
+render of the pair, so the loudest hold is 70 dB SPL.
+
+**Frames.** 4096-point Hann window, centred, hop 2400 (50 ms). `levels`: power is averaged
+over the analysed window before taking dB. Other scenarios: one value per frame.
+
+**Absolute floor.** One per pair and per feature, 60 dB below the loudest band of original A
+over all `levels` holds, frozen and used for all sources and scenarios.
+
+**Active frames.** Frames where the median loudness of A over the seeds is above 0.5 sone.
+The mask comes from A only.
 
 | feature | definition | scenarios |
 |---|---|---|
-| spectrum | log-mel, 64 bands 30 Hz-16 kHz, dB, floor 60 dB below the loudest band of A | all |
-| timbre | MFCC 1-13 from that log-mel (0 left out, so overall level does not count) | all |
-| loudness | Zwicker, sone (ISO 532-1) | all |
-| sharpness | DIN 45692, acum; only where A is louder than 0.5 sone | all |
-| roughness | Daniel and Weber, asper | levels |
-| notes | level (dB) of each main partial, see below | levels |
-| movement | standard deviation over time, inside each hold, of each log-mel band | levels |
+| spectrum | log-mel, 64 bands 30 Hz-16 kHz, dB, absolute floor | all |
+| timbre | MFCC 1-13 of the log-mel with a floor 60 dB below the loudest band of the **same** frame or hold (so a gain change has no effect); active frames only; a silent frame of the compared sound is all zeros | all |
+| loudness | Zwicker, sone: `loudness_zwtv` run over the whole file, averaged into the 50 ms bins or holds | all |
+| sharpness | DIN 45692 from the specific loudness of that same run, acum; active frames only, 0 where the compared sound is silent | all |
+| roughness | Daniel and Weber, asper: `roughness_dw` over each complete hold, averaged | levels |
+| notes | level (dB) in semitone bands, see below | levels |
+| movement | standard deviation over time, inside each hold, of each log-mel band (dB) | levels |
 
-`levels`: each feature is averaged over the 6 s (voices 4 s) window, one value per level.
-Other scenarios: one value per 50 ms frame. Then values are averaged over the 4 seeds.
+Silent means a peak below 1e-6 of full scale. An active-frame mask that is empty makes the
+cell "not testable".
 
-notes: per level, partials are the up to 8 strongest spectral peaks within 40 dB of the
-strongest, taken from A and, separately, from the compared sound; the union is used, so
-missing and added notes both count. Level = energy within +-70 cents in a long-window
-spectrum, floored 60 dB below the strongest. The frequency difference of matched partials
-is reported in cents, not scored.
+**notes.** A fixed bank of adjacent semitone bands (+-50 cents, no overlap) from 30 Hz to
+5 kHz, tuned to the sound: 440 Hz for contact, otherwise the base root. Spectrum: one Hann
+window over the analysed hold, zero-padded to at least 2^19 points. All bands are scored for
+every source. A band that is at the floor in both sounds adds nothing, so no peaks have to be
+selected, and missing and added notes both count. Reported, not scored: for peaks of A within
+40 dB of its strongest, the nearest peak of the clone within 50 cents and its error in cents;
+otherwise "missing".
 
 ## 5. Score
 
-D(X) = root mean square difference between X and A over all levels or frames and bands.
+Distance between two sets of runs, per coordinate (band or coefficient) at each hold or
+frame (energy distance):
 
-    score = 100 * clip((D(null) - D(clone)) / (D(null) - D(B)), 0, 1)
+    E(A,X) = 2 mean|Ai - Xj| - mean(i!=j)|Ai - Aj| - mean(i!=j)|Xi - Xj|
 
-- **100**: the clone differs from the original no more than a second set of runs of the
-  original does. For a deterministic original D(B) = 0, so 100 means identical.
-- **0**: as far off as a sound that ignores the control: A averaged over the scenario.
-- If D(B) > 0.8 D(null), the original's own randomness hides its response. The feature is
-  "not testable" in that scenario and is left out, and the report says so.
-- D is stored in physical units next to every score, with the unclipped score.
-- Feature score = mean over its scenarios. **Overall score** = mean over feature scores,
-  always shown with them. Equal weights are a convention, not a perceptual result.
-- Seed spread: overall score recomputed leaving out one seed at a time (min and max).
+A set with one run has a within-term of 0. E is averaged over holds or frames and coordinates.
+It is 0 on average when X behaves like another set of runs of the original, and also counts
+wrong variability.
 
-Reported beside the score: level difference (dB), delay (ms) and correlation of the
-loudness curve in `sweep` and `gesture`, matched-partial error in cents, touch or gong
-events missed or added, and curves of loudness, sharpness and centroid over the control.
+    score = 100 * (1 - E(A, clone) / E(null))
+
+- **100**: like the original, including its randomness.
+- **0**: as far off as a sound that draws from everything the original does in that scenario,
+  ignoring the control.
+- E(null): seeds of A split into halves (1-4, 5-8). One half is compared with the other half
+  pooled over all holds or frames, separately per coordinate; both directions averaged. For
+  one run: A compared with its own pool. Pooled means are computed by sorting, not subsampled.
+- **Not testable**: the spread of E between the 35 half-splits of A (root mean square, expected
+  0) is more than 0.1 of E(null), or E(null) is 0. The errors are still reported.
+- The raw score is always stored and can be below 0 or slightly above 100. For display and
+  averaging, each cell (feature x scenario) is clipped to 0..100.
+- Feature score = mean over its testable scenarios. **Overall score** = mean over feature
+  scores, always shown with them and with the number of cells used. Equal weights are a
+  convention, not a perceptual result.
+- The testable cells depend on the original only, so clones of the same original are
+  comparable. Overall scores of different originals with different cells are not ranked.
+- Seed spread: overall score leaving out one clone seed at a time (min and max).
+
+Reported beside every cell: E in physical units, and the mean absolute difference between the
+seed means, which separates a wrong average from wrong variability.
+
+Reported beside the score:
+- level difference (dB) over `levels`;
+- delay (ms): lag of the cross-correlation peak of the loudness curves (seed means), up to
+  +-500 ms, and the correlation there, in `sweep` and `gesture`;
+- events: a scripted touch or gong is found if loudness rises, from the mean of the 0.25 s
+  before to the maximum of the 0.5 s after, by at least half of the median rise in A. An event
+  whose rise in A is below 0.5 sone is "not detectable". Added event: such a rise of at least
+  half the smallest detectable rise in A, more than 1 s from any scripted transition, where A
+  has none;
+- curves of loudness, sharpness and spectral centroid over the control.
 
 ## 6. Checks of the score itself
 
-1. A copy of A scores 100. Original B scores 100 by construction (sanity check only).
-2. Render of the clone with the control reversed scores clearly lower.
-3. The old contact model scores lower on `notes` than the new one.
-4. Level offset of 6 dB lowers loudness and spectrum, not timbre.
-5. A one-semitone shift lowers `notes`.
-6. An independent implementation recomputes scores from the audio.
+Validity conditions (a failure means the score is not presented as valid):
+1. A copy of A as a deterministic pair scores 100. Original B scores 100 within 10 points
+   overall.
+2. The clone rendered with the control reversed scores lower than the clone in `levels`.
+3. 6 dB gain lowers loudness and spectrum and leaves timbre unchanged (synthetic test).
+4. A one-semitone shift, a removed partial and an added partial each lower `notes`
+   (synthetic tests).
+5. An independent implementation recomputes the scores from the audio.
 
-If a check fails, it is reported and the score is not presented as valid.
+Hypothesis, not a condition: the old contact model scores lower on `notes` than the new one.
 
 ## 7. Files (outside git: `~/similarity-runs/`)
 
@@ -124,13 +182,21 @@ If a check fails, it is reported and the score is not presented as valid.
     <pair>/controls/<scenario>.npz
     <pair>/audio/<source>/<scenario>_s<seed>.wav     mono float32 48 kHz
 
-`source` is `original_A`, `original_B`, `clone_<name>` or `reversed_<name>`.
-`manifest.json`: `{"pair", "original": {"file","sha256"}, "deterministic": bool,
+`source` is `original_A`, `original_B`, `clone_<name>` or `reversed_<name>`. Reversed is
+rendered for `levels` only, one seed; its audio lies at the same holds. A deterministic
+original has no `original_B`.
+
+`manifest.json`: `{"pair", "original": {"file","sha256","dependencies": [{"file","sha256"}]},
+"deterministic": bool, "seed_mechanism": str, "tuning_hz": float,
 "control": {"name","unit"}, "clones": {"<name>": {"file","sha256","label"}},
-"scenarios": {"<scenario>": {"duration_s", "events": [{"t","kind"}],
-"holds": [{"value","label","start_s","end_s"}]}}, "sources": {"<source>": [seeds]}}`.
-Only `levels` has holds; `start_s..end_s` is the analysed window. Control `.npz` holds
-`t` (100 Hz) and one array per control. All sources of a scenario have equal length.
+"latency_removed": {"<source or layer>": samples},
+"scenarios": {"<scenario>": {"duration_s", "transitions": [{"sample", "<control>": value}],
+"events": [{"sample","kind"}], "holds": [{"value","label","start_s","end_s"}]}},
+"sources": {"<source>": [seeds]}}`.
+
+Only `levels` has holds; `start_s..end_s` is the analysed window. `transitions` are the
+breakpoints from which the controls are built, complete for every scenario. Control `.npz` is
+for plots: `t` (100 Hz) and one array per control. All sources of a scenario have equal length.
 
 ## Changes
 
@@ -139,3 +205,9 @@ Only `levels` has holds; `start_s..end_s` is the analysed window. Control `.npz`
   with deterministic ones in one overview.
 - Before measurement: the two dancer voices were added, because the user asked for all
   cloned models.
+- Before measurement, after review 1 (gpt-6.3-astra, REJECT): the ceiling score was replaced
+  by an energy distance, because it could favour a less faithful clone. In a simulation with
+  known answers (24 levels, 20 bands, response spread twice the noise) a replica scores 100,
+  a replica with an offset 93, half the response 62, and a sound ignoring the control -2.
+  Feature definitions, note bands, rendering, long touches, failed gong attempts and the
+  manifest were made exact. The old-contact ranking became a hypothesis.
