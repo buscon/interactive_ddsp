@@ -168,7 +168,25 @@ Reported beside the score:
   whose rise in A is below 0.5 sone is "not detectable". Added event: such a rise of at least
   half the smallest detectable rise in A, more than 1 s from any scripted transition, where A
   has none;
-- curves of loudness, sharpness and spectral centroid over the control.
+- curves of loudness, sharpness and spectral centroid over the control;
+- the control map, below.
+
+**Control map** (reported, not scored). For each clone, every `levels` hold against every
+feature: where in the control range the clone differs, and by how much.
+- Value: mean over the coordinates of the absolute difference between the seed means of
+  clone and A, in the unit of the feature (dB, sone, acum, asper; MFCC units for timbre).
+  No 0-100 score per hold: one hold is too little data for it.
+- Signed difference (clone minus A, mean over the coordinates) for all features except
+  timbre, so that "too loud" and "too quiet" can be told apart.
+- Reference: the same value between the two halves of A, averaged over the 35 half-splits.
+  It shows how much the original differs from itself at that hold. It uses 4 against 4 seeds,
+  so it is slightly larger than a perfect clone would give. 0 for a deterministic original.
+- Holds are in the order of the control value and labelled with it. For the voices the label
+  is scale step and zone. Holds outside the active mask are left blank for timbre and
+  sharpness, never shown as 0. Cells of features that are not testable in `levels` are
+  shown and marked.
+- Files: `control_map` in `scores.json`, and one figure per clone. Each feature has its own
+  colour scale, shared by all clones of the same original.
 
 ## 6. Checks of the score itself
 
@@ -223,3 +241,5 @@ for plots: `t` (100 Hz) and one array per control. All sources of a scenario hav
 - Before measurement, after review 2 (gpt-6.3-astra, PASS WITH CHANGES): E(null) no longer
   treats neighbouring frames of one seed as independent, which biased it for few holds; the
   reversed clone gets as many seeds as the forward one, because E depends on that number.
+- Before any result was seen: the control map was added to section 5, at the user's wish to
+  see similarity per control step and feature. It changes no score.
