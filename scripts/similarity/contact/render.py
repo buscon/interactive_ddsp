@@ -149,7 +149,7 @@ def voice_scenarios():
 
 # ---------------------------------------------------------------- original
 
-def sc_originals(jobs, work, block=64):
+def sc_originals(jobs, work, block=32):  # 32: the block of the training recorder (SPEC.md Changes)
     """jobs: {name: (kind, ticks)} -> {name: (mono audio of len(ticks)*TICK, gong samples)}."""
     env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
     env.update(QT_QPA_PLATFORM="offscreen", SIM_SRC=str(SRC), SIM_DIR=str(work))
@@ -366,7 +366,7 @@ def fidelity(out, work):
     voices = {f"voice{v}": [t["voices"][v] for t in raw] for v in (0, 1)}
     take = {"contact": ("contact", distance), **{k: (k, rows) for k, rows in voices.items()}}
     originals = sc_originals(take, work)
-    recorder = sc_originals(take, work, block=32)  # the recorder's block: isolates the block-size effect
+    other = sc_originals(take, work, block=64)  # not used: records the block-size effect
     for pair, cfg in PAIRS.items():
         if pair == "contact":
             target = sf.read(DATA / "ddsp" / TAKE / "audio.wav", dtype="float32")[0]
@@ -380,9 +380,10 @@ def fidelity(out, work):
             x = np.array([(row + [0, 0, 0])[:8] for row in voices[pair]], np.float64)
             x[:, :7] = np.minimum(x[:, :7], 1)
             gongs = []
-        report = dict(take=TAKE, note="render minus recording; recording made with control block 32",
+        report = dict(take=TAKE, note="render minus recording. The rendered originals use control block 32 "
+                      "('original'), the block of the recording; 'original_block64' is for comparison only.",
                       original=compare(originals[pair][0], target),
-                      original_block32=compare(recorder[pair][0], target),
+                      original_block64=compare(other[pair][0], target),
                       clones={name: compare(run_clone(model, 101 if pair == "contact" else None,
                                                       clone_input(pair, x, gongs)), target)
                               for name, (model, _, _) in cfg["clones"].items()})
