@@ -121,3 +121,36 @@ makes the seed error much smaller; it is not a proof that no weights or inputs c
 amplify it past the tolerance. TorchScript was checked with torch 2.15 only, not
 libtorch 2.3.0 or nn.ar. A CUDA training step (batch 4, 20 s segments) takes about
 0.18 s instead of 0.008 s in this measurement.
+
+## Deviation 2 (2026-12-29): note levels and start phases, new 3ch training
+
+Fixed **before** the new training, but after seeing the first 3ch result fail on pitch.
+The earlier result and checkpoint stand unchanged.
+
+**Problem:** the first 3ch model (step 12000, score 0.1321) passes all earlier gates but
+plays wrong bass notes: beyond about 2.3 m, 69 Hz is about 20 dB too quiet and 82 Hz up
+to 26 dB too loud. The longest STFT window (85 ms) cannot separate notes 13 Hz apart, and
+the fixed start phases of the oscillators did not match the data.
+
+**Changes**
+- *Note error:* peak-amplitude level (full-scale sine = 0 dB, floor -60 dB) of the seven
+  note fundamentals (69-247 Hz) in 0.75 s Hann windows every 0.25 s; mean absolute
+  difference in dB over notes, windows and takes (`evaluate.note_error`).
+- *Training loss and checkpoint selection:* score as above + 0.1 * note error / 20.
+  `selection_score` itself is unchanged and reported separately.
+- *Start phases* of six note fundamentals, fitted on the 36 **train** takes only
+  (`note_phases` in `configs/contact_d.yaml`). 247 Hz keeps its default: the third partial
+  of 82 Hz lies 0.28 Hz away. Without the key a model is identical to before.
+- *New gate `bass_notes`* (12 validation takes pooled, from 0.5 s): (a) in at most 2 % of
+  windows the model has 82 Hz above 69 Hz while the target has not, counted where the
+  model's 82 Hz is above -50 dB, so that inaudible residue in pauses does not count (the
+  fraction at any level is reported too); (b) median absolute level error at most 3 dB for
+  each note, over windows where the target is above -50 dB; notes with fewer than 20 such
+  windows are reported only.
+- *Run criteria:* one-batch overfit test: note error after 300 steps at most half of the
+  first step. Full run: all gates pass and `selection_score` at most 0.139.
+- *Attempts:* seed 0, 20000 steps. At most one further attempt, with note weight 0.3,
+  reported as a second attempt.
+
+**Limits:** the same 12 takes select the checkpoint and judge it, and they revealed the
+problem, so the result is optimistic. The sealed takes stay sealed.

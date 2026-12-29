@@ -8,4 +8,6 @@ lr_final: 0.0003       # cosine over max_steps
 grad_clip: 1.0
 val_every: 500
 overfit_steps: 300
-model: {}              # ContactModel overrides; empty = model.DEFAULTS
+model:                 # ContactModel overrides; empty = model.DEFAULTS
+  # Start phases of notes 37, 40, 44, 47, 49, 52, 59, measured on the 36 train takes (Deviation 2)
+  note_phases: [0.708, 0.233, 0.671, 0.285, 0.344, 0.394, null]

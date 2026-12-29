@@ -14,7 +14,7 @@ spec = importlib.util.spec_from_file_location("contact_train", SCRIPT)
 tr = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tr)
 
-T = 50
+T = 100
 SMALL = dict(hidden=16, noise_bands=17)
 
 
@@ -73,6 +73,19 @@ def test_loss_matches_score_and_keeps_gradient_in_silence():
     assert torch.isfinite(quiet.grad).all() and quiet.grad.abs().sum() > 0
 
 
+def test_note_error_sees_a_wrong_bass_note():
+    t = torch.arange(96000, dtype=torch.float64) / 48000
+    low, high = (0.05 * torch.sin(2 * torch.pi * hz * t).float()[None] for hz in (69.2957, 82.4069))
+    levels = tr.ev.note_levels(low)
+    assert levels[..., 0].numpy() == pytest.approx(-26.02, abs=0.05) and (levels[..., 1:] < -59).all()
+    assert tr.ev.note_error(low, low) == 0
+    spectral, envelope = tr.loss_terms(high, low)
+    assert tr.ev.NOTE_WEIGHT * tr.ev.note_error(high, low) / 20 > spectral + envelope / 20
+    quiet = torch.full((1, 96000), 1e-7, requires_grad=True)
+    tr.ev.note_error(quiet, low).backward()
+    assert torch.isfinite(quiet.grad).all() and quiet.grad.abs().sum() > 0
+
+
 def test_train_outputs_and_checkpoints(tmp_path, monkeypatch):
     code, out = run(tmp_path, monkeypatch)
     assert code == 0
@@ -82,13 +95,19 @@ def test_train_outputs_and_checkpoints(tmp_path, monkeypatch):
     log = rows(out)
     assert [r["step"] for r in log] == ["1", "2", "3", "4"]
     scores = {int(r["step"]): float(r["val_score"]) for r in log if r["val_score"]}
-    assert sorted(scores) == [1, 2, 4] and record["best_score"] == min(scores.values())
+    assert sorted(scores) == [1, 2, 4]
+    totals = {int(r["step"]): float(r["val_training_score"]) for r in log if r["val_score"]}
+    assert record["best_training_score"] == min(totals.values()) == totals[record["best_step"]]
+    assert record["best_score"] == scores[record["best_step"]]
     for name, step in (("best.pt", record["best_step"]), ("last.pt", 4)):
         model, ckpt, _ = tr.ev.load_checkpoint(out / name)  # weights_only
         assert ckpt["step"] == step and ckpt["selection_score"] == scores[step]
+        assert ckpt["training_score"] == totals[step]
         assert ckpt["val_take_ids"] == ["fake03", "fake04"] and ckpt["control_names"] == ["proximity", "valid"]
         # the stored score is reproducible from the stored weights
-        assert tr.validate(model, [take(3), take(4)], "cpu") == pytest.approx(scores[step], abs=1e-6)
+        score, note = tr.validate(model, [take(3), take(4)], "cpu")
+        assert score == pytest.approx(scores[step], abs=1e-6)
+        assert score + tr.ev.NOTE_WEIGHT * note / 20 == pytest.approx(totals[step], abs=1e-6)
 
 
 def test_wall_clock_bound(tmp_path, monkeypatch):

@@ -31,7 +31,15 @@ THRESHOLDS = {
     "baseline_min_relative_gain": 0.10,
     "min_takes_better": 10,        # of 12
     "streaming_max_abs_diff": 1e-5,
+    "bass_max_swapped": 0.02,      # windows with 82 Hz (audible) above 69 Hz, unlike the target
+    "bass_audible_db": -50.0,      # peak amplitude, full-scale sine = 0 dB
+    "bass_max_median_error_db": 3.0,
+    "bass_min_windows": 20,        # a note audible in fewer target windows is reported only
 }
+# Note levels (Deviation 2): the fundamentals of model.DEFAULTS["notes"].
+NOTES = (37, 40, 44, 47, 49, 52, 59)
+NOTE_WINDOW, NOTE_HOP, NOTE_FLOOR = 36000, 12000, 1e-3
+NOTE_WEIGHT = 0.1
 SHIFT_FRAMES = 500
 STREAM_CHUNKS = (1, 3, 10, 50, 137)
 EXCERPT_FRAMES, EXCERPT_STEP = 500, 100
@@ -88,6 +96,26 @@ def selection_score(predictions: np.ndarray, targets: np.ndarray) -> float:
     if not (np.isfinite(predictions).all() and np.isfinite(targets).all()):
         return float("inf")
     return float(np.mean([take_score(p, t) for p, t in zip(predictions, targets)]))
+
+
+def note_levels(x):
+    """Level in dB of each note fundamental: float32 [B, samples] -> [B, windows, notes].
+
+    0.75 s Hann windows every 0.25 s; long enough to separate notes 13 Hz apart.
+    Differentiable; train.py uses it as a loss.
+    """
+    hz = 440 * 2 ** ((torch.tensor(NOTES, dtype=torch.float64) - 69) / 12)
+    window = torch.hann_window(NOTE_WINDOW, periodic=False, dtype=torch.float64)
+    angle = 2 * torch.pi * torch.arange(NOTE_WINDOW, dtype=torch.float64)[:, None] * hz / SR
+    basis = torch.cat((angle.cos(), angle.sin()), 1) * window[:, None] * 2 / window.sum()
+    parts = x.unfold(-1, NOTE_WINDOW, NOTE_HOP) @ basis.to(x.device, x.dtype)
+    power = parts.unflatten(-1, (2, len(NOTES))).square().sum(-2)
+    return 10 * torch.log10(power + NOTE_FLOOR ** 2)
+
+
+def note_error(prediction, target):
+    """Mean absolute note level difference in dB for [B, samples] tensors."""
+    return (note_levels(prediction) - note_levels(target)).abs().mean()
 
 
 def eval_noise(frames):
@@ -190,6 +218,32 @@ def pause_gate(predictions, takes):
             "target_level_on_both_paused_dbfs": float(target[both].mean()) if both.any() else None}
 
 
+def bass_gate(predictions, takes):
+    """Right note at the right level, pooled over all takes, from 0.5 s on."""
+    def levels(arrays):
+        audio = torch.from_numpy(np.stack(arrays).astype(np.float32))[:, SR // 2:]
+        return torch.cat([note_levels(a[None])[0] for a in audio]).numpy()
+
+    model, target = levels(predictions), levels([t.audio for t in takes])
+    audible = THRESHOLDS["bass_audible_db"]
+    above = (model[:, 1] > model[:, 0]) & ~(target[:, 1] > target[:, 0])
+    swapped = float(np.mean(above & (model[:, 1] > audible)))
+    notes = []
+    for i, note in enumerate(NOTES):
+        heard, either = target[:, i] > audible, np.maximum(model[:, i], target[:, i]) > audible
+        error = np.abs(model[:, i] - target[:, i])
+        clipped = np.abs(np.maximum(model[:, i], audible) - np.maximum(target[:, i], audible))
+        median = float(np.median(error[heard])) if heard.any() else None
+        gated = bool(heard.sum() >= THRESHOLDS["bass_min_windows"])
+        notes.append({"note": note, "windows": int(heard.sum()), "median_error_db": median, "gated": gated,
+                      "median_error_either_audible_db": float(np.median(clipped[either])) if either.any() else None,
+                      "pass": not gated or bool(median <= THRESHOLDS["bass_max_median_error_db"])})
+    passed = (np.isfinite(model).all() and swapped <= THRESHOLDS["bass_max_swapped"]
+              and all(n["pass"] for n in notes))
+    return {"pass": bool(passed), "swapped_fraction": swapped, "swapped_fraction_any_level": float(np.mean(above)),
+            "target_82_above_69_fraction": float(np.mean(target[:, 1] > target[:, 0])), "notes": notes}
+
+
 def streaming_gate(model, takes, offline, device):
     """Max |streamed - offline| on CPU, and also on `device` when that is not the CPU."""
     worst = {}
@@ -275,6 +329,7 @@ def evaluate_model(model, train, val, variant, device="cpu"):
         result = compare_scores(scores, other, THRESHOLDS["control_min_relative_gain"])
         (ungated if name == "gong_removed" else control)[name] = result
     gates["control_responsiveness"] = {"pass": all(r["pass"] for r in control.values()), "interventions": control}
+    gates["bass_notes"] = bass_gate(predictions, val)
     gates["streaming_equals_offline"] = streaming_gate(model, val, predictions, device)
     baseline = mean_spectrum_baseline(train, len(val[0].audio))
     gates["beats_mean_spectrum_baseline"] = compare_scores(
@@ -336,7 +391,8 @@ def run(checkpoint, d1, d2, device="cpu"):
     report, predictions = evaluate_model(model, train, val, variant, device)
     report["listening_excerpts"] = excerpts(val if variant == "3ch" else data.load_dev(d1, d2, "3ch", "val"))
     report["checkpoint"] = {"sha256": sha, "git_commit": ckpt["git_commit"], "step": ckpt["step"],
-                            "seed": ckpt["seed"], "selection_score": ckpt["selection_score"]}
+                            "seed": ckpt["seed"], "selection_score": ckpt["selection_score"],
+                            "training_score": ckpt.get("training_score")}
     return {"report": jsonable(report), "predictions": predictions, "val": val}
 
 
