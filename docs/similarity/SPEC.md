@@ -242,8 +242,9 @@ original has no `original_B`.
 "sources": {"<source>": [seeds]}}`.
 
 Only `levels` has holds; `start_s..end_s` is the analysed window. `transitions` are the
-breakpoints from which the controls are built, complete for every scenario. Control `.npz` is
-for plots: `t` (100 Hz) and one array per control. All sources of a scenario have equal length.
+breakpoints from which the controls are built, complete for every scenario; their values are
+rounded to 6 decimals as manifest summaries. The control `.npz` holds the exact tick data:
+`t` (100 Hz) and one array per control. All sources of a scenario have equal length.
 
 ## Changes
 

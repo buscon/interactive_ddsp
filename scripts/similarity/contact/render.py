@@ -122,7 +122,11 @@ def drive(points):
     # The tracker needs one provisional fix, so the fix leads by one tick where the tag appears.
     for i in range(-1, len(points)):
         p = points[i] if i >= 0 else None
-        if p is None and i + 1 < len(points):
+        if p is None and i + 1 < len(points) and points[i + 1] is not None:
+            # Absent tick before an onset: reset the track so this row stays zero,
+            # then prime the next onset with one provisional fix.
+            if i >= 0:
+                track.update(dict(reason="invalid_range", candidate_m=None), (i,), i * 0.05, room)
             p = points[i + 1]
         fix = (dict(reason="valid", candidate_m=(p[0] * room.width, p[1] * room.depth)) if p is not None
                else dict(reason="invalid_range", candidate_m=None))  # other reasons hold the voice
@@ -271,10 +275,19 @@ def transitions(names, x):
     return [dict(sample=i * TICK, **{n: round(float(v), 6) for n, v in zip(names, rows[i])}) for i in change]
 
 
-def refuse_existing(out, pairs):
-    existing = [str(out / pair) for pair in pairs if (out / pair).exists()]
-    if existing:
-        raise SystemExit(f"refusing to write into existing pair directories: {', '.join(existing)}")
+def reserve_pair_dirs(out, pairs):
+    """Atomically reserve pair directories; fails if any already exists."""
+    out.mkdir(parents=True, exist_ok=True)
+    reserved = []
+    try:
+        for pair in pairs:
+            (out / pair).mkdir()  # no exist_ok: atomic fail if present
+            reserved.append(pair)
+    except FileExistsError:
+        failed = pair
+        for p in reserved:
+            (out / p).rmdir()
+        raise SystemExit(f"refusing to write into existing pair directories: {out / failed}")
 
 
 def render(out, work, pool, pairs):
@@ -491,7 +504,7 @@ def main():
     out = args.out.expanduser().resolve()
     assert not out.is_relative_to(HERE.parents[2]), "--out must be outside the repository"
     if not args.check_only:
-        refuse_existing(out, args.pairs)
+        reserve_pair_dirs(out, args.pairs)
         spawn = multiprocessing.get_context("spawn")
         with tempfile.TemporaryDirectory() as work, ProcessPoolExecutor(args.workers, mp_context=spawn) as pool:
             render(out, Path(work), pool, args.pairs)

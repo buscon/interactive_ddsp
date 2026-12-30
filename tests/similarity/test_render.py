@@ -12,6 +12,9 @@ import render  # noqa: E402
 
 ZONES = render.VOICE[:4]
 
+SRC_AVAILABLE = render.SRC.exists()
+requires_src = pytest.mark.skipif(not SRC_AVAILABLE, reason=f"production checkout {render.SRC} is absent")
+
 
 @pytest.fixture(scope="module")
 def room():
@@ -31,6 +34,7 @@ def programmes(scen):
     yield "reversed", scen["levels"]["reversed"]
 
 
+@requires_src
 def test_rows_are_what_the_room_produces(room, scen):
     for name, rows in programmes(scen):
         on = rows[:, 4] > 0
@@ -46,6 +50,44 @@ def test_rows_are_what_the_room_produces(room, scen):
                 assert speed == 0, (name, i)
 
 
+@requires_src
+def test_drive_smooths_like_the_tracker(room):
+    """drive() must smooth positions and compute speed like TagTrack, not pass raw fixes through.
+
+    The expected smoothed position and speed are calculated independently here, without
+    importing TagTrack, so bypassing the tracker in drive() fails this test.
+    """
+    points = [(0.1 + 0.05 * i, 0.2 + 0.03 * i) for i in range(10)]
+    rows = render.drive(points)
+    alpha = -math.expm1(-0.05 / room.smoothing_s)
+    expected_pos = None
+    for i, (px, py) in enumerate(points):
+        raw = np.array([px * room.width, py * room.depth])
+        if expected_pos is None:
+            expected_pos = raw  # first tracked fix: position was None, no smoothing
+            expected_speed = 0.0
+        else:
+            new_pos = expected_pos + alpha * (raw - expected_pos)
+            expected_speed = float(np.linalg.norm(new_pos - expected_pos) / 0.05)
+            expected_pos = new_pos
+        np.testing.assert_allclose(
+            [rows[i, 5] * room.width, rows[i, 6] * room.depth],
+            expected_pos, atol=1e-9, err_msg=f"tick {i} position")
+        assert rows[i, 7] == pytest.approx(expected_speed, abs=1e-9), f"tick {i} speed"
+        np.testing.assert_allclose(
+            rows[i, :4], room.weights(*expected_pos), atol=1e-9, err_msg=f"tick {i} weights")
+
+
+@requires_src
+def test_drive_one_tick_dropout(room):
+    """A one-tick dropout keeps its zero row; the track resets before priming the next onset."""
+    rows = render.drive([(0.1875, 0.25), None, (0.2, 0.25)])
+    assert rows[0, 4] == 1.0, "first tick should be active"
+    assert not rows[1].any(), "dropout tick must be all zeros"
+    assert rows[2, 4] == 1.0, "tick after dropout should be active again"
+
+
+@requires_src
 def test_original_and_clone_get_the_same_rows(scen):
     for name, rows in programmes(scen):
         sc = render.sc_rows("voice0", rows)
@@ -60,6 +102,7 @@ def test_original_and_clone_get_the_same_rows(scen):
         np.testing.assert_array_equal(clone, want)
 
 
+@requires_src
 def test_coverage(scen):
     rows = np.concatenate([r for _, r in programmes(scen)])
     rows = rows[rows[:, 4] > 0]
@@ -72,6 +115,7 @@ def test_coverage(scen):
     assert set((rows[:, 5] * 8).astype(int)) == set(range(8))
 
 
+@requires_src
 def test_durations(scen):
     assert {n: len(s["x"]) / 20 for n, s in scen.items()} == dict(levels=256, sweep=103, touch=14.5, gesture=60)
     on = scen["touch"]["x"][:, 4] > 0
@@ -80,6 +124,7 @@ def test_durations(scen):
     assert np.flatnonzero(~on).tolist() == [*range(40), *range(860, 920)]
 
 
+@requires_src
 @pytest.mark.parametrize("reverse", [False, True])
 def test_holds(scen, reverse):
     rows = scen["levels"]["reversed" if reverse else "x"]
@@ -104,5 +149,9 @@ def test_holds(scen, reverse):
 def test_existing_pair_directory_is_refused(tmp_path):
     (tmp_path / "voice1").mkdir()
     with pytest.raises(SystemExit, match="voice1"):
-        render.refuse_existing(tmp_path, ["voice0", "voice1"])
-    render.refuse_existing(tmp_path, ["voice0"])
+        render.reserve_pair_dirs(tmp_path, ["voice0", "voice1"])
+    # voice0 was reserved then rolled back; voice1 still exists
+    assert not (tmp_path / "voice0").exists()
+    assert (tmp_path / "voice1").exists()
+    render.reserve_pair_dirs(tmp_path, ["voice0"])
+    assert (tmp_path / "voice0").exists()
