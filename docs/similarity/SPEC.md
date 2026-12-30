@@ -61,6 +61,13 @@ voices: roots 130.81 and 261.63 Hz, pan -0.15 and +0.15, brightness 0.5, space 0
 heartbeats (`t_seen`, `t_motion`) are refreshed at 20 Hz while the dancer is present. The
 clone gets speed as `clip(speed, 0, 2.5) / 2.5`.
 
+The voice controls are not written directly. One scripted position (or none) per tick goes
+through the installation's own `positions.py` (`Room`, `TagTrack`, `room.json`), so zone
+weights, smoothed x and y and speed are what the room can produce. The first fix is fed one
+tick early, so the voice starts on the scripted tick; absence is `invalid_range`, so nothing
+is held. While the dancer is absent the original gets `active` 0 and the weights (all zero)
+without a motion message, and the clone gets 8 zeros. Both voices run the same programme.
+
 ## 3. Scenarios (same order everywhere)
 
 Sentire sounds: root (Hz), raw sensor 0..1, touch gate = sensor > 0.98.
@@ -82,14 +89,15 @@ contact: distance in m.
 | `touch` | hold 0.5 m for 0.5, 1 and 3 s, each left to 2 m for 12 s (gong D rings 9.35 s); two frames at 0.5 m (must not arm); hold 1 s, one frame at 2 m, back for 1 s, then leave (one gong only); one 1 s dropout of the tags |
 | `gesture` | scripted walk of 60 s with one gong |
 
-voices: zone weights, x, y, speed, active.
+voices: one position per tick, x and y as a fraction of the 8 x 6 m room. x is never held on a
+multiple of 1/8 (a scale step boundary).
 
 | scenario | content |
 |---|---|
-| `levels` | 8 scale steps in x (centres), each of the 4 zones alone; 1 s inactive, 3 s settle, 4 s analysed |
-| `sweep` | x across the room and back, y, speed 0..2.5 m/s, then linear crossfades reed-pad-pulse-glass-reed, others fixed |
-| `touch` | dancer appears and disappears: active 0.5, 1 and 3 s, 3 s between |
-| `gesture` | scripted walk of 60 s with mixed zones |
+| `levels` | 32 holds, each 1 s absent, 3 s settle, 4 s analysed. 16 single zones: y 0.25 and 0.75 with x 0.0625, 0.1875, 0.3125, 0.40, 0.60, 0.6875, 0.8125, 0.9375. 8 two-zone: y 0.5, the same x. 4 two-zone: x 0.47 and 0.53, y 0.25 and 0.75. 4 four-zone: x and y each 0.47 and 0.53 |
+| `sweep` | 103 s: walks in x and y between the quadrants, a 20 s circle of 0.9 m radius with speed 0-2-0 m/s, then the zone crossfades between adjacent quadrants |
+| `touch` | dancer appears and disappears at (0.1875, 0.25): active 0.5, 1 and 3 s, 3 s between |
+| `gesture` | scripted walk of 60 s with two absences |
 
 ## 4. Features
 
@@ -194,7 +202,7 @@ feature: where in the control range the clone differs, and by how much.
   It shows how much the original differs from itself at that hold. It uses 4 against 4 seeds,
   so it is slightly larger than a perfect clone would give. 0 for a deterministic original.
 - Holds are in the order of the control value and labelled with it. For the voices the label
-  is scale step and zone. Holds outside the active mask are left blank for timbre and
+  is the sounding zone or zones, x and y. Holds outside the active mask are left blank for timbre and
   sharpness, never shown as 0. Cells of features that are not testable in `levels` are
   shown and marked.
 - Files: `control_map` in `scores.json`, and one figure per clone. Each feature has its own
@@ -234,8 +242,9 @@ original has no `original_B`.
 "sources": {"<source>": [seeds]}}`.
 
 Only `levels` has holds; `start_s..end_s` is the analysed window. `transitions` are the
-breakpoints from which the controls are built, complete for every scenario. Control `.npz` is
-for plots: `t` (100 Hz) and one array per control. All sources of a scenario have equal length.
+breakpoints from which the controls are built, complete for every scenario; their values are
+rounded to 6 decimals as manifest summaries. The control `.npz` holds the exact tick data:
+`t` (100 Hz) and one array per control. All sources of a scenario have equal length.
 
 ## Changes
 
@@ -266,6 +275,15 @@ for plots: `t` (100 Hz) and one array per control. All sources of a scenario hav
 - After results were seen: section 4 now states what the code already did (mel filters, complete
   frames, floor from seed-averaged holds, note band edges, sharpness below 0.1 sone). No score
   changes.
+
+- After results were seen: the voice programmes of sections 2 and 3 were replaced. The old ones
+  set zone weights independently of x and y, so most `levels` holds were inputs the room cannot
+  produce. Controls now come from the installation's tracker and room; `levels` labels are zone
+  or zones, x and y. The models and `compare.py` are unchanged, so the change of the voice
+  scores is not a model improvement. No longer covered: single zones on the wrong side or at
+  y 0.5, direct pad-pulse and glass-reed fades, speed without movement, speeds above about
+  1.9 m/s. Added: two- and four-zone holds and real silence. The contact programmes are
+  unchanged.
 
 ## Review results
 
