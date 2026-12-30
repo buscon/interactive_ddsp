@@ -39,11 +39,19 @@ Model files are identified by SHA-256 in every manifest.
 - Fidelity check of the offline original: drive it with the controls of one existing
   development recording per sound and compare with that recording. Held-out Sentire takes
   and contact takes D1 025-030 are never opened, listed, globbed or hashed.
+- whisperingCanopy: the fidelity of the offline original is **not confirmed**, especially for
+  the touch layer. Started at age 0, it differs from development take 004 by more than two seeds
+  differ from each other (continuous envelope correlation 0.75 against 0.97; touch level
+  +1.3 dB). With a fitted start age, take 011 is inconclusive (ambiguous age, 0.9 s of active
+  touch) and take 017 fails (touch level error 2.1 dB, limit 0.5; sum correlation deficit 0.053,
+  limit 0.05). Its scores compare the clone with this offline render, not with a confirmed copy
+  of the live sound.
 
 Sentire sounds: the original gets the proximity mapped by its own mapping, its own touch
 timer and its five touch voices. The gate and root follow the sensor with the sample lags
-found in the training recordings (gate 64 samples), so controls are kept at sample
-resolution. The clone gets root, raw sensor and gate exactly as in training.
+found in the training recordings (gate 64 samples after the sensor, whisperingCanopy 128;
+root, touch trigger and timer a further 64 samples after the gate), so controls are kept at
+sample resolution. The clone gets root, raw sensor and gate exactly as in training.
 
 contact: distance goes through the original tracker at 20 Hz with scripted times. The clone
 gets `proximity = 1 - d/10` (0 if invalid), `valid`, and `gong` = 1 on the single 10 ms frame
@@ -91,10 +99,13 @@ original A, with the power of each hold averaged over the seeds. It is applied t
 render of the pair, so the loudest hold is 70 dB SPL.
 
 **Frames.** 4096-point Hann window, centred, hop 2400 (50 ms). `levels`: power is averaged
-over the analysed window before taking dB. Other scenarios: one value per frame.
+over the analysed window before taking dB, and only frames lying completely inside a hold are
+used. Other scenarios: one value per frame.
+
+**Mel filters.** librosa's default (Slaney scale and Slaney normalisation).
 
 **Absolute floor.** One per pair and per feature, 60 dB below the loudest band of original A
-over all `levels` holds, frozen and used for all sources and scenarios.
+over all seed-averaged `levels` holds, frozen and used for all sources and scenarios.
 
 **Active frames.** Frames where the median loudness of A over the seeds is above 0.5 sone.
 The mask comes from A only.
@@ -104,7 +115,7 @@ The mask comes from A only.
 | spectrum | log-mel, 64 bands 30 Hz-16 kHz, dB, absolute floor | all |
 | timbre | MFCC 1-13 of the log-mel with a floor 60 dB below the loudest band of the **same** frame or hold (so a gain change has no effect); active frames only; a silent frame of the compared sound is all zeros | all |
 | loudness | Zwicker, sone: `loudness_zwtv` run over the whole file, averaged into the 50 ms bins or holds | all |
-| sharpness | DIN 45692 from the specific loudness of that same run, acum; active frames only, 0 where the compared sound is silent | all |
+| sharpness | DIN 45692 from the specific loudness of that same run, acum; active frames only, 0 where the compared sound is silent or below 0.1 sone | all |
 | roughness | Daniel and Weber, asper: `roughness_dw` over each complete hold, averaged | levels |
 | notes | level (dB) in semitone bands, see below | levels |
 | movement | standard deviation over time, inside each hold, of each log-mel band (dB) | levels |
@@ -112,8 +123,8 @@ The mask comes from A only.
 Silent means a peak below 1e-6 of full scale. An active-frame mask that is empty makes the
 cell "not testable".
 
-**notes.** A fixed bank of adjacent semitone bands (+-50 cents, no overlap) from 30 Hz to
-5 kHz, tuned to the sound: 440 Hz for contact, otherwise the base root. Spectrum: one Hann
+**notes.** A fixed bank of adjacent semitone bands (+-50 cents, no overlap), both edges of each
+band within 30 Hz-5 kHz, tuned to the sound: 440 Hz for contact, otherwise the base root. Spectrum: one Hann
 window over the analysed hold, zero-padded to at least 2^19 points. All bands are scored for
 every source. A band that is at the floor in both sounds adds nothing, so no peaks have to be
 selected, and missing and added notes both count. Reported, not scored: for peaks of A within
@@ -247,3 +258,17 @@ for plots: `t` (100 Hz) and one array per control. All sources of a scenario hav
   reversed clone gets as many seeds as the forward one, because E depends on that number.
 - Before any result was seen: the control map was added to section 5, at the user's wish to
   see similarity per control step and feature. It changes no score.
+- After results were seen: section 2 now states the sample lags exactly (whisperingCanopy gate
+  128 samples, not 64; root, touch trigger and timer 64 samples after the gate). The renders
+  already used these lags.
+- After results were seen: section 2 now states that the fidelity of the offline
+  whisperingCanopy original is not confirmed.
+- After results were seen: section 4 now states what the code already did (mel filters, complete
+  frames, floor from seed-averaged holds, note band edges, sharpness below 0.1 sone). No score
+  changes.
+
+## Review results
+
+Independent review, 2026-12-30: the synthetic checks of section 6 (a copy scores 100, +-6 dB
+gain, semitone shift, removed and added partial) passed, and an independent recomputation from
+the audio reproduced the overall scores within 0.2.
