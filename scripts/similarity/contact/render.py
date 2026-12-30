@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""Render originals (scsynth NRT) and DDSP clones for contact, voice0 and voice1.
+"""Render originals (scsynth NRT) and DDSP clones for contact, voice0 and voice1 (--pairs).
 
 docs/similarity/SPEC.md sections 2, 3 and 7. Ends with the fidelity check and self-check:
     python3 scripts/similarity/contact/render.py --out ~/similarity-runs
 """
 import argparse
 from concurrent.futures import ProcessPoolExecutor
+import functools
 import hashlib
 import json
+import math
 import multiprocessing
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 import numpy as np
@@ -40,7 +43,7 @@ PAIRS = {
 }
 for _v, _root, _sha in ((0, 130.81, "5843ff17"), (1, 261.63, "764083ce")):
     PAIRS[f"voice{_v}"] = dict(
-        original=SRC / "dance_voices.scd", dependencies=[], tuning=_root, names=VOICE,
+        original=SRC / "dance_voices.scd", dependencies=[SRC / "positions.py", SRC / "room.json"], tuning=_root, names=VOICE,
         control={"name": ",".join(VOICE), "unit": "weights, active, x, y in 0..1; speed m/s"},
         latency=0, clones={"current": (RUNS / f"export-voices/voice{_v}.ts", _sha, f"voice {_v} model")})
 
@@ -99,55 +102,90 @@ def contact_scenarios():
     }
 
 
-def voice_row(zone=0, x=0.5, y=0.5, speed=0.0, active=1.0):
-    weights = [0.0] * 4
-    weights[zone] = 1.0
-    return [*weights, active, x, y, speed]
+@functools.cache
+def tracker():
+    """Production Room and TagTrack of the installation, without writing into that worktree."""
+    keep, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    sys.path.insert(0, str(SRC))
+    try:
+        from positions import Room, TagTrack
+    finally:
+        sys.dont_write_bytecode = keep
+    return Room(json.loads((SRC / "room.json").read_text())), TagTrack
+
+
+def drive(points):
+    """One scripted (x, y) in 0..1 or None per tick -> voice rows as the room would send them."""
+    room, TagTrack = tracker()
+    track = TagTrack()
+    rows = np.zeros((len(points), 8))
+    # The tracker needs one provisional fix, so the fix leads by one tick where the tag appears.
+    for i in range(-1, len(points)):
+        p = points[i] if i >= 0 else None
+        if p is None and i + 1 < len(points):
+            p = points[i + 1]
+        fix = (dict(reason="valid", candidate_m=(p[0] * room.width, p[1] * room.depth)) if p is not None
+               else dict(reason="invalid_range", candidate_m=None))  # other reasons hold the voice
+        info = track.update(fix, (i,), i * 0.05, room)
+        q = info["position_m"]
+        if i >= 0 and q is not None:
+            rows[i] = (*room.weights(*q), 1.0, q[0] / room.width, q[1] / room.depth, info["speed_m_s"])
+    return rows
 
 
 def voice_levels(values):
-    x = steps_rows([part for zone, pos in values
-                    for part in ((1, voice_row(zone, pos, active=0.0)), (7, voice_row(zone, pos)))])
-    holds = [dict(value=pos, label=f"{VOICE[zone]} x={pos:g}", start_s=8 * i + 4.0, end_s=8 * i + 8.0)
-             for i, (zone, pos) in enumerate(values)]
-    return x, holds
+    rows = drive([p for point in values for p in [None] * ticks(1) + [point] * ticks(7)])
+    holds = []
+    for i, (x, y) in enumerate(values):
+        zones = "+".join(n for n, w in zip(VOICE, rows[160 * i + 80, :4]) if w > 0)
+        holds.append(dict(value=x, label=f"{zones} x={x:g} y={y:g}", start_s=8 * i + 4.0, end_s=8 * i + 8.0))
+    return rows, holds
 
 
-def steps_rows(parts):
-    return np.array([row for s, row in parts for _ in range(ticks(s))], np.float64)
+def stops(*parts):
+    """(seconds, point or None) -> one point per tick."""
+    return [p for seconds, p in parts for _ in range(ticks(seconds))]
 
 
 def voice_scenarios():
-    values = [(zone, (k + 0.5) / 8) for zone in range(4) for k in range(8)]
+    steps_x = (.0625, .1875, .3125, .40, .60, .6875, .8125, .9375)
+    values = ([(x, y) for y in (.25, .75) for x in steps_x] + [(x, .5) for x in steps_x]
+              + [(x, y) for y in (.25, .75) for x in (.47, .53)] + [(x, y) for y in (.47, .53) for x in (.47, .53)])
     x, holds = voice_levels(values)
 
-    def point(t, **kw):
-        return (t, *voice_row(**kw))
+    def line(*points):
+        return [tuple(p) for p in path(points)]
 
-    sweep = [point(0), point(2), point(12, x=1.0), point(22), point(32, x=0.0), point(34),
-             point(44, y=1.0), point(54, y=0.0), point(59), point(69, speed=2.5), point(79),
-             point(81), point(86, zone=1), point(91, zone=2), point(96, zone=3), point(101), point(103)]
-    off = voice_row(active=0.0)
-    touch = [(1, off)]
-    for seconds in (0.5, 1, 3):
-        touch += [(seconds, voice_row()), (3, off)]
-    gesture = path([
-        point(0, x=0.1, y=0.2, active=0.0), point(1.95, x=0.1, y=0.2, active=0.0),
-        point(2, x=0.1, y=0.2), point(8, x=0.35, y=0.4, speed=0.8), point(14, zone=1, x=0.6, y=0.7, speed=1.2),
-        point(20, zone=1, x=0.8, y=0.8), point(26, zone=2, x=0.9, y=0.4, speed=2.0),
-        point(32, zone=2, x=0.55, y=0.15, speed=2.5), point(38, zone=3, x=0.3, y=0.5, speed=0.6),
-        point(43, zone=3, x=0.25, y=0.9), point(43.05, zone=3, x=0.25, y=0.9, active=0.0),
-        point(46, x=0.5, y=0.5, active=0.0), point(46.05, x=0.5, y=0.5),
-        point(52, zone=1, x=0.7, y=0.3, speed=1.0), point(57, x=0.15, y=0.6, speed=0.3), point(60, x=0.1, y=0.5)])
+    sweep = line((0, .47, .25), (2, .47, .25), (12, .95, .25), (22, .47, .25), (32, .05, .25), (36, .1875, .25),
+                 (46, .1875, .95), (56, .1875, .05), (59, .3125, .2))
+    # 20 s on a circle of 0.9 m radius, speed 0 -> 2 -> 0 m/s
+    t = np.arange(ticks(20)) / 20
+    angle = np.cumsum(np.interp(t, [0, 10, 20], [0, 2, 0])) / 20 / 0.9
+    circle = [(.2 + .9 / 8 * math.cos(a), .2 + .9 / 6 * math.sin(a)) for a in angle]
+    end = circle[-1]
+    sweep += circle + line((0, *end), (2, *end), (7, .7, .25), (12, .7, .75), (17, .3, .75), (22, .3, .25),
+                           (24, .3, .25))
+    touch = stops((1, None), *[part for s in (0.5, 1, 3) for part in ((s, (.1875, .25)), (3, None))])
+    gesture = (stops((2, None))
+               + line((0, .1, .2), (6, .35, .35), (12, .6, .3), (18, .8, .15), (24, .9, .7), (30, .55, .85),
+                      (36, .3, .7), (41, .2, .9))
+               + stops((3, None))
+               + line((0, .47, .47), (6, .7, .3), (11, .15, .6), (14, .1, .5)))
     return {
         "levels": dict(x=x, holds=holds, reversed=voice_levels(values[::-1])[0]),
-        "sweep": dict(x=path(sweep)),
-        "touch": dict(x=steps_rows(touch)),
-        "gesture": dict(x=gesture),
+        "sweep": dict(x=drive(sweep)),
+        "touch": dict(x=drive(touch)),
+        "gesture": dict(x=drive(gesture)),
     }
 
 
 # ---------------------------------------------------------------- original
+
+def sc_rows(kind, x):
+    """Tick lines for score.scd: an absent voice has 5 values, so no motion message is sent."""
+    rows = [np.asarray(row).tolist() for row in x]
+    return rows if kind == "contact" else [row if row[4] > 0 else row[:5] for row in rows]
+
 
 def sc_originals(jobs, work, block=32):  # 32: the block of the training recorder (SPEC.md Changes)
     """jobs: {name: (kind, ticks)} -> {name: (mono audio of len(ticks)*TICK, gong samples)}."""
@@ -157,7 +195,7 @@ def sc_originals(jobs, work, block=32):  # 32: the block of the training recorde
     for name, (kind, x) in jobs.items():
         latency = PAIRS[kind]["latency"]
         lines.append(f"{name} {kind} {(len(x) * TICK + PREROLL + latency) / SR!r}")
-        (work / f"{name}.ticks").write_text("".join(json.dumps(np.asarray(row).tolist()) + "\n" for row in x))
+        (work / f"{name}.ticks").write_text("".join(json.dumps(row) + "\n" for row in sc_rows(kind, x)))
     (work / "jobs.txt").write_text("\n".join(lines) + "\n")
     run = subprocess.run(["sclang", "-D", str(HERE / "score.scd")], env=env, capture_output=True,
                          text=True, timeout=600, stdin=subprocess.DEVNULL)
@@ -228,27 +266,35 @@ def write(path_, audio):
 # ---------------------------------------------------------------- manifest
 
 def transitions(names, x):
-    rows = np.asarray(x).reshape(len(x), -1)
+    rows = np.asarray(x).reshape(len(x), -1).round(6)  # the smoother's last bits are no transition
     change = [0] + [i for i in range(1, len(rows)) if (rows[i] != rows[i - 1]).any()]
     return [dict(sample=i * TICK, **{n: round(float(v), 6) for n, v in zip(names, rows[i])}) for i in change]
 
 
-def render(out, work, pool):
-    scen = {"contact": contact_scenarios(), "voice0": voice_scenarios(), "voice1": voice_scenarios()}
+def refuse_existing(out, pairs):
+    existing = [str(out / pair) for pair in pairs if (out / pair).exists()]
+    if existing:
+        raise SystemExit(f"refusing to write into existing pair directories: {', '.join(existing)}")
+
+
+def render(out, work, pool, pairs):
+    scen = {pair: contact_scenarios() if pair == "contact" else voice_scenarios() for pair in pairs}
+    repeat = "contact" if "contact" in pairs else pairs[0]
     jobs = {}
     for pair, table in scen.items():
         for name, s in table.items():
             jobs[f"{pair}.{name}"] = (pair, s["x"])
         jobs[f"{pair}.reversed"] = (pair, table["levels"]["reversed"])  # only its gongs are used
-    jobs["determinism"] = ("contact", scen["contact"]["gesture"]["x"])
+    jobs["determinism"] = (repeat, scen[repeat]["gesture"]["x"])
     originals = sc_originals(jobs, work)
-    assert np.array_equal(originals["determinism"][0], originals["contact.gesture"][0]), \
+    assert np.array_equal(originals["determinism"][0], originals[f"{repeat}.gesture"][0]), \
         "original is not reproducible"
 
     # A seed must reach the generator for a clone to count as random.
-    probe = clone_input("contact", scen["contact"]["touch"]["x"][:100], [])
+    probe = clone_input("contact", scen["contact"]["touch"]["x"][:100], []) if "contact" in pairs else None
     seeded = {}
-    for pair, cfg in PAIRS.items():
+    for pair in pairs:
+        cfg = PAIRS[pair]
         for clone, (model_path, prefix, _) in cfg["clones"].items():
             assert sha(model_path).startswith(prefix), f"{model_path}: unexpected model"
             if pair == "contact":
@@ -263,8 +309,8 @@ def render(out, work, pool):
                 seeded[pair, clone] = SEEDS[:1]
 
     clone_jobs = []
-    for pair, cfg in PAIRS.items():
-        root, table = out / pair, scen[pair]
+    for pair in pairs:
+        cfg, root, table = PAIRS[pair], out / pair, scen[pair]
         manifest = dict(
             pair=pair,
             original=dict(file=str(cfg["original"]), sha256=sha(cfg["original"]),
@@ -356,7 +402,7 @@ def compare(render_, target):
                 residual_db=float(db(np.mean((a - b) ** 2)) - db(np.mean(b * b))), bands=bands)
 
 
-def fidelity(out, work):
+def fidelity(out, work, pairs):
     """Drive original and clones with one development take, through the code used above."""
     # Exact paths only: the folders also hold sealed takes and are never listed.
     raw = [json.loads(line) for line in (DATA / "raw" / TAKE / "ticks.jsonl").read_text().splitlines()]
@@ -364,10 +410,11 @@ def fidelity(out, work):
     n = len(raw) * TICK
     distance = np.array([t["distance_m"] for t in raw], np.float64)
     voices = {f"voice{v}": [t["voices"][v] for t in raw] for v in (0, 1)}
-    take = {"contact": ("contact", distance), **{k: (k, rows) for k, rows in voices.items()}}
+    take = {k: (k, distance if k == "contact" else voices[k]) for k in pairs}
     originals = sc_originals(take, work)
     other = sc_originals(take, work, block=64)  # not used: records the block-size effect
-    for pair, cfg in PAIRS.items():
+    for pair in pairs:
+        cfg = PAIRS[pair]
         if pair == "contact":
             target = sf.read(DATA / "ddsp" / TAKE / "audio.wav", dtype="float32")[0]
             x, gongs = distance, originals[pair][1]
@@ -392,8 +439,8 @@ def fidelity(out, work):
 
 # ---------------------------------------------------------------- self-check
 
-def check(out):
-    for pair, cfg in PAIRS.items():
+def check(out, pairs):
+    for pair in pairs:
         root = out / pair
         m = json.loads((root / "manifest.json").read_text())
         for entry in [m["original"], *m["original"]["dependencies"], *m["clones"].values()]:
@@ -412,14 +459,21 @@ def check(out):
                     files += 1
         holds = m["scenarios"]["levels"]["holds"]
         with np.load(root / "controls/levels.npz") as z:
+            if pair != "contact":
+                rows = np.stack([z[n] for n in VOICE], 1)
+                assert not rows[rows[:, 4] == 0].any(), f"{pair}: an absent voice has controls"
             for h in holds:
                 a, b = int(h["start_s"] * 100), int(h["end_s"] * 100)
                 if pair == "contact":
                     assert np.all(z["distance_m"][a - 900:b] == h["value"]), h
                 else:
-                    zone = h["label"].split()[0]
-                    assert np.all(z["x"][a:b] == h["value"]) and np.all(z[zone][a:b] == 1), h
-                    assert np.all(z["active"][a - 300:b] == 1) and np.all(z["active"][a - 400:a - 300] == 0), h
+                    zones, x, y = h["label"].split()
+                    x, y = float(x[2:]), float(y[2:])
+                    room = tracker()[0]
+                    want = (*room.weights(x * room.width, y * room.depth), 1, x, y, 0)
+                    assert x == h["value"] and np.allclose(rows[a:b], want, rtol=0, atol=1e-9), h
+                    assert zones == "+".join(n for n, w in zip(VOICE, want[:4]) if w > 0), h
+                    assert np.all(rows[a - 300:b, 4] == 1) and np.all(rows[a - 400:a - 300, 4] == 0), h
         assert len(holds) == (33 if pair == "contact" else 32)
         gongs = {n: len([e for e in s["events"] if e["kind"] == "gong"]) for n, s in m["scenarios"].items()}
         if pair == "contact":
@@ -432,15 +486,17 @@ def main():
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--check-only", action="store_true")
     p.add_argument("--workers", type=int, default=6)
+    p.add_argument("--pairs", nargs="+", choices=list(PAIRS), default=list(PAIRS))
     args = p.parse_args()
     out = args.out.expanduser().resolve()
     assert not out.is_relative_to(HERE.parents[2]), "--out must be outside the repository"
     if not args.check_only:
+        refuse_existing(out, args.pairs)
         spawn = multiprocessing.get_context("spawn")
         with tempfile.TemporaryDirectory() as work, ProcessPoolExecutor(args.workers, mp_context=spawn) as pool:
-            render(out, Path(work), pool)
-            fidelity(out, Path(work))
-    check(out)
+            render(out, Path(work), pool, args.pairs)
+            fidelity(out, Path(work), args.pairs)
+    check(out, args.pairs)
 
 
 if __name__ == "__main__":
