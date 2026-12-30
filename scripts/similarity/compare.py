@@ -23,11 +23,10 @@ import soundfile as sf
 from scipy.fft import dct
 from scipy.signal import find_peaks
 
-FEATURE_VERSION = 1
+FEATURE_VERSION = 2  # 2: fixed 25-sample loudness bins, no cap on note peaks
 SR, NFFT, HOP = 48000, 4096, 2400
 LOUD_HOP = 96  # loudness_zwtv returns one value per 2 ms
 SILENT = 1e-6
-N_PEAKS = 200
 FEATURES = ["spectrum", "timbre", "loudness", "sharpness", "roughness", "notes", "movement"]
 LEVELS_ONLY = {"roughness", "notes", "movement"}
 MASKED = {"timbre", "sharpness"}
@@ -58,7 +57,8 @@ def note_edges(ref):
 
 
 def note_analysis(x, ref):
-    """Band powers in the semitone bank and the spectral peaks (Hz, power) of one hold."""
+    """Band powers in the semitone bank and all spectral peaks (Hz, power) of one hold:
+    30 Hz..5 kHz, at least 1 Hz apart, within 60 dB of the strongest. No limit on their number."""
     nfft = max(1 << 19, 1 << int(np.ceil(np.log2(len(x)))))
     w = np.hanning(len(x))
     p = np.abs(np.fft.rfft(x * w, nfft)) ** 2 / (nfft * np.sum(w ** 2) / 2)
@@ -66,17 +66,24 @@ def note_analysis(x, ref):
     lo, hi = note_edges(ref)
     cum = np.concatenate([[0], np.cumsum(p)])
     bands = cum[np.ceil(hi / df).astype(int)] - cum[np.ceil(lo / df).astype(int)]
-    peaks = np.full((N_PEAKS, 2), np.nan)
+    peaks = np.zeros((0, 2))
     if p.max() > 0:
         # 1 Hz minimum distance removes the Hann side lobes of a partial
         idx, _ = find_peaks(p, distance=max(1, int(1.0 / df)), height=p.max() * 1e-6)
         idx = idx[(idx * df >= 30) & (idx * df <= 5000)]
-        idx = idx[np.argsort(p[idx])[::-1][:N_PEAKS]]
         y = np.log(np.maximum(p[np.array([idx - 1, idx, idx + 1])], 1e-300))
         curv = y[0] - 2 * y[1] + y[2]
         off = np.where(curv < 0, 0.5 * (y[0] - y[2]) / np.where(curv == 0, 1, curv), 0)
-        peaks[:len(idx)] = np.stack([(idx + off) * df, p[idx]], 1)
+        peaks = np.stack([(idx + off) * df, p[idx]], 1)
     return bands, peaks
+
+
+def frame_bins(v, n_frames):
+    """Mean of a 2 ms curve (value k is at sample k * LOUD_HOP) in the 50 ms bin of each frame:
+    the 25 values 25i-12 .. 25i+12 around frame centre i. Adjacent bins neither overlap nor leave
+    a gap. The first bin starts at 0; values after the last bin belong to no frame."""
+    n = HOP // LOUD_HOP
+    return np.array([v[max(0, i * n - n // 2):i * n + n // 2 + 1].mean() for i in range(n_frames)])
 
 
 def _spectra(frames):
@@ -117,9 +124,7 @@ def extract(path, gain, holds, ref, cache_file):
         a = max(0, min(a, len(v) - 1))
         return float(v[a:max(b, a + 1)].mean())
 
-    centres = np.arange(n_frames) * HOP / SR
-    loud = np.array([bin_mean(n2, c - .025, c + .025) for c in centres])
-    sharp = np.array([bin_mean(sharp2, c - .025, c + .025) for c in centres])
+    loud, sharp = frame_bins(n2, n_frames), frame_bins(sharp2, n_frames)
     out = dict(mel=mel, loud=loud, sharp=sharp, cent=cent, peak=peak, loud2=n2.astype(np.float32))
 
     h = {k: [] for k in ("mel", "loud", "sharp", "cent", "peak", "pow", "rough", "notes", "peaks", "frames")}
@@ -149,7 +154,9 @@ def extract(path, gain, holds, ref, cache_file):
         h["notes"].append(bands)
         h["peaks"].append(peaks)
     if holds:
-        out.update({"h_" + k: np.array(v) for k, v in h.items()})
+        out.update({"h_" + k: np.array(v) for k, v in h.items() if k != "peaks"})
+        # one row per peak (hold index, Hz, power): the number differs from hold to hold
+        out["h_peaks"] = np.concatenate([np.column_stack([np.full(len(v), i), v]) for i, v in enumerate(h["peaks"])])
 
     tmp = Path(str(cache_file) + f".{os.getpid()}.tmp.npz")
     np.savez(tmp, **out)
@@ -516,8 +523,8 @@ def note_table(pair, clone):
     a = pair.raw("original_A", "levels", pair.seeds["original_A"][0])["h_peaks"]
     x = pair.raw(clone, "levels", pair.seeds[clone][0])["h_peaks"]
     table = []
-    for h, pa, px in zip(pair.holds, a, x):
-        pa, px = pa[~np.isnan(pa[:, 0])], px[~np.isnan(px[:, 0])]
+    for i, h in enumerate(pair.holds):
+        pa, px = a[a[:, 0] == i, 1:], x[x[:, 0] == i, 1:]
         if not len(pa):
             continue
         px = px[px[:, 1] >= px[:, 1].max() * 1e-6] if len(px) else px
@@ -529,6 +536,14 @@ def note_table(pair, clone):
                              cents=float(near[np.abs(near).argmin()]) if len(near) else "missing"))
         table.append(dict(hold=h["label"], peaks=sorted(rows, key=lambda r: r["hz"])))
     return table
+
+
+def validity(checks):
+    """'failed' if a check failed, 'incomplete' if one did not run; only otherwise 'passed'."""
+    failed = [k for k, v in checks.items() if v["passed"] is False]
+    not_run = [k for k, v in checks.items() if v["passed"] is None and not v.get("not_applicable")]
+    return dict(status="failed" if failed else "incomplete" if not_run else "passed",
+                failed=failed, not_run=not_run)
 
 
 def score_pair(pair):
@@ -584,12 +599,21 @@ def score_pair(pair):
             overall=b["overall"], overall_unclipped=b["overall_unclipped"],
             passed=None if b["overall"] is None else bool(abs(100 - b["overall"]) <= 10))
     else:
-        res["checks"]["original_B"] = dict(passed=None, note="deterministic original")
-    res["valid"] = not any(v["passed"] is False for v in res["checks"].values())
+        res["checks"]["original_B"] = dict(passed=None, not_applicable=True, note="deterministic original")
+    res["checks"].update({k: dict(passed=None, note=v) for k, v in NOT_RUN_HERE.items()})
+    res["validity"] = validity(res["checks"])
     return res
 
 
 # --------------------------------------------------------------------------- output
+
+# SPEC section 6 conditions that this program cannot run on the renders
+NOT_RUN_HERE = {
+    "copy_of_original": "SPEC 6.1: a copy of A scores 100 (synthetic test only, its result is not read)",
+    "gain_6db": "SPEC 6.3: 6 dB gain (synthetic test only, its result is not read)",
+    "notes_changes": "SPEC 6.4: semitone shift, removed and added partial (synthetic tests only, not read)",
+    "independent_recomputation": "SPEC 6.5: independent implementation recomputes the scores",
+}
 
 def clean(o):
     if isinstance(o, dict):
@@ -729,14 +753,14 @@ def fmt(v, digits=1):
 
 def markdown(results):
     md = ["# Similarity of originals and clones", "", CAVEATS, "",
-          "| pair | clone | overall | unclipped | cells | " + " | ".join(FEATURES) + " | valid |",
+          "| pair | clone | overall | unclipped | cells | " + " | ".join(FEATURES) + " | SPEC 6 checks |",
           "|" + "---|" * (6 + len(FEATURES))]
     for r in results:
         for n, c in r["clones"].items():
             md.append(f"| {r['pair']} | {n} | **{fmt(c['overall'])}** | {fmt(c['overall_unclipped'])} | "
                       f"{c['cells_used']}/{len(c['cells'])} | "
                       + " | ".join(fmt(c["features"].get(f, {}).get("score")) for f in FEATURES)
-                      + f" | {'yes' if r['valid'] else '**NO**'} |")
+                      + f" | **{r['validity']['status']}** |")
     md += ["", "![feature scores](overview.png)", "", "## Excluded cells (not testable, not averaged)", ""]
     for r in results:
         first = next(iter(r["clones"].values()))  # testability depends on the original only
@@ -746,12 +770,18 @@ def markdown(results):
     for r in results:
         p = r["pair"]
         md += ["", f"## {p}", ""]
-        if not r["valid"]:
-            md += ["**A validity check failed: the scores of this pair are not presented as valid.**", ""]
+        v = r["validity"]
+        if v["status"] == "failed":
+            md += [f"**Failed checks: {', '.join(v['failed'])}. The scores of this pair are not presented "
+                   "as valid.**", ""]
+        if v["not_run"]:
+            md += [f"**Validity is not established: not run: {', '.join(v['not_run'])}.**", ""]
         for name, chk in r["checks"].items():
             state = {True: "passed", False: "**FAILED**", None: "not run"}[chk["passed"]]
+            if chk.get("not_applicable"):
+                state = "not applicable"
             detail = ", ".join(f"{k} {fmt(v) if isinstance(v, float) else v}"
-                               for k, v in chk.items() if k != "passed" and v is not None)
+                               for k, v in chk.items() if k not in ("passed", "not_applicable") and v is not None)
             md.append(f"- check {name}: {state} ({detail})")
         for n, c in r["clones"].items():
             sp = c["seed_spread"]
@@ -812,7 +842,7 @@ def run(pair_dirs, out, workers=None):
                     plot_logmel(plt, pair, name, sc, d / f"{name}_logmel_{sc}.png")
         results.append(clean(res))
     plot_overview(plt, results, out / "overview.png")
-    overview = [dict(pair=r["pair"], valid=r["valid"], checks=r["checks"],
+    overview = [dict(pair=r["pair"], validity=r["validity"], checks=r["checks"],
                      clones={n: {k: c[k] for k in ("label", "overall", "overall_unclipped", "features",
                                                    "cells_used", "excluded", "seed_spread",
                                                    "level_difference_db")}

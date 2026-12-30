@@ -206,6 +206,11 @@ def test_end_to_end(toy):
     assert abs(rep["level_difference_db"]) < 1
     out = root / "out"
     md = (out / "overview.md").read_text()
+    # the tool alone can never establish validity
+    assert res["validity"]["status"] == "incomplete" and res["validity"]["failed"] == []
+    assert set(res["validity"]["not_run"]) == {"reversed_ignores", *compare.NOT_RUN_HERE}
+    assert "Validity is not established" in md and "independent_recomputation" in md
+    assert all(f"_v{compare.FEATURE_VERSION}_" in f.name for f in (out / "toy" / "cache").iterdir())
     assert "no pass mark" in md and "not ranked" in md and "toy/replica_control_map.png" in md
     for f in ("overview.png", "overview.json", "toy/scores.json", "toy/replica_control_map.png",
               "toy/replica_curves.png", "toy/replica_logmel_levels.png", "toy/ignores_logmel_sweep.png"):
@@ -246,6 +251,8 @@ def test_deterministic_original_and_map_does_not_change_scores(tmp_path, monkeyp
     c = res["clones"]["copy"]
     assert c["overall"] == pytest.approx(100) and c["seed_spread"] is None
     assert res["checks"]["original_B"]["passed"] is None
+    assert "original_B" not in res["validity"]["not_run"]  # not applicable
+    assert "reversed_copy" in res["validity"]["not_run"]
     assert all(v in (0, None) for m in c["control_map"].values() for v in m["reference"])
     monkeypatch.setattr(compare.Pair, "control_map", lambda self, *a: {})
     monkeypatch.setattr(compare, "plot_control_maps", lambda *a: None)
@@ -267,3 +274,40 @@ def test_bad_input_fails_clearly(tmp_path):
         sf.write(victim, np.float32(data), rate, subtype="FLOAT")
         with pytest.raises(compare.DataError, match=msg):
             compare.load_pair(root)
+
+
+def test_loudness_bins_have_no_omission_or_duplicate():
+    frames = 400  # long enough for the former float boundaries to skip and repeat values
+    n = 25 * frames
+    sizes = np.r_[13, np.full(frames - 1, 25)]
+    # value k of the curve is 2**(k % 50): each bin sum identifies exactly which values it holds
+    curve = 2.0 ** (np.arange(n) % 50)
+    got = compare.frame_bins(curve, frames) * sizes
+    edges = np.r_[0, np.cumsum(sizes)]
+    assert edges[-1] == 25 * (frames - 1) + 13
+    np.testing.assert_array_equal(np.rint(got), [curve[a:b].sum() for a, b in zip(edges[:-1], edges[1:])])
+
+
+def test_loudness_grid_is_96_samples():
+    from mosqito.sq_metrics import loudness_zwtv
+
+    x = np.zeros(SR)
+    x[SR // 2:] = 0.02 * np.sin(2 * np.pi * 1000 * np.arange(SR // 2) / SR)
+    n, _, _, t = loudness_zwtv(x, SR)
+    assert len(n) == SR // compare.LOUD_HOP
+    np.testing.assert_allclose(t, np.arange(len(n)) * compare.LOUD_HOP / SR, atol=compare.LOUD_HOP / SR)
+    assert 250 <= np.argmax(n[50:] > 0.05) + 50 <= 252  # onset at 0.5 s; the first samples are not silent in MoSQITo
+
+
+def test_no_peak_is_dropped():
+    freqs = 100 + 8.0 * np.arange(500)  # more than the former cap of 200
+    _, peaks = compare.note_analysis(tone(6 * SR, [(f, 0.001) for f in freqs]), 220.0)
+    strong = peaks[peaks[:, 1] >= peaks[:, 1].max() * 1e-2]
+    np.testing.assert_allclose(np.sort(strong[:, 0]), freqs, atol=0.05)
+
+
+def test_validity_status():
+    ok, bad, missing = dict(passed=True), dict(passed=False), dict(passed=None)
+    assert compare.validity(dict(a=ok))["status"] == "passed"
+    assert compare.validity(dict(a=ok, b=missing)) == dict(status="incomplete", failed=[], not_run=["b"])
+    assert compare.validity(dict(a=bad, b=missing))["status"] == "failed"
